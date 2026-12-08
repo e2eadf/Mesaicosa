@@ -2,7 +2,13 @@
 // Le mot de passe ne quitte jamais l'appareil et n'est jamais enregistré.
 const ITER = 250000;
 const enc = new TextEncoder(), dec = new TextDecoder();
-const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+// Par tranches : étaler plus de ~125 000 octets en arguments dépasse la pile du navigateur
+// (c'est ce qui bloquait l'enregistrement une fois les données au-delà de ~120 Ko).
+const b64 = buf => {
+  const u = new Uint8Array(buf); let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+};
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
 export const available = () => !!(globalThis.crypto && crypto.subtle);
