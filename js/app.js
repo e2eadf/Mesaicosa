@@ -455,7 +455,7 @@ function viewData() {
   render(`
     <h1>Données</h1>
     <p class="muted small">Tout est enregistré, chiffré, uniquement dans cet appareil : rien n'est envoyé sur internet. Pour l'autre appareil, partage une sauvegarde (Quick Share) puis importe-la de l'autre côté ; les deux versions sont fusionnées.</p>
-    ${S.isMemoryOnly() ? `<div class="card" style="border-color:var(--ko);margin-bottom:12px"><b>Stockage indisponible.</b> Ce navigateur bloque l'enregistrement local : tes données seront perdues à la fermeture. Ouvre l'app depuis son adresse habituelle, hors navigation privée.</div>` : ''}
+    ${S.isMemoryOnly() ? `<div class="card" style="border-color:var(--ko);margin-bottom:12px"><b>Enregistrement impossible.</b> Tes dernières modifications ne sont pas enregistrées sur cet appareil et seront perdues à la fermeture. Télécharge le fichier ci-dessous pour les garder.</div>` : ''}
     <div class="grid">
       <div class="card"><h3>Envoyer vers l'autre appareil</h3>
         <p class="small muted">Dernier export : <span id="last-exp">${fmt(st.lastExport)}</span></p>
@@ -483,7 +483,7 @@ function viewData() {
       <div class="seg" role="group" aria-label="Thème">${THEMES.map(([k, ic, l]) => `<button data-theme-opt="${k}" aria-pressed="${getTheme() === k}">${ic} ${k === 'auto' ? 'Automatique' : l}</button>`).join('')}</div>
       <p class="tiny muted" style="margin-bottom:0">Automatique suit le réglage de ton téléphone ou de ton PC. Le bouton en haut à droite permet aussi de changer de thème.</p></div>
     <h2>Accès et sécurité</h2>
-    <div class="card"><p class="small" style="margin-top:0">Tes données sont chiffrées sur cet appareil avec ton identifiant et ton mot de passe, ainsi que les fichiers partagés. L'app se verrouille après 15 minutes d'inactivité ou 5 minutes en arrière-plan. Sans le mot de passe, personne (pas même toi) ne peut récupérer les données.</p>
+    <div class="card"><p class="small" style="margin-top:0">Tes données sont chiffrées sur cet appareil avec ton identifiant et ton mot de passe, ainsi que les fichiers partagés. L'app se verrouille après 15 minutes d'inactivité ou 10 minutes en arrière-plan. Sans le mot de passe, personne (pas même toi) ne peut récupérer les données.</p>
       <details><summary class="small">Changer d'identifiant ou de mot de passe</summary>
       <form id="cred-form" style="display:grid;gap:8px;margin-top:10px">
         <input type="password" name="op" placeholder="Mot de passe actuel" autocomplete="current-password" aria-label="Mot de passe actuel">
@@ -624,7 +624,7 @@ applyTheme(getTheme());
 async function lockApp() { await S.flush(); location.reload(); }
 
 function startIdleLock() {
-  const IDLE = 15 * 60 * 1000, HIDDEN = 5 * 60 * 1000;
+  const IDLE = 15 * 60 * 1000, HIDDEN = 10 * 60 * 1000;
   let last = Date.now(), hiddenAt = 0;
   const bump = () => { last = Date.now(); };
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev => window.addEventListener(ev, bump, { passive: true }));
