@@ -58,6 +58,9 @@ function css() {
 // ---------------------------------------------------------------- bibliothèque
 export function mountLibrary(el, api, back) {
   const { esc, S } = api; css();
+  const nav = window.mesaNav?.active() ? window.mesaNav : null;
+  nav?.push(back);
+  const goBack = () => nav ? nav.back() : back();
   let region = 'Tous', q = '', data = null, idx = null;
 
   async function draw() {
@@ -77,7 +80,7 @@ export function mountLibrary(el, api, back) {
       <div class="row" style="gap:8px;margin:8px 0 10px"><input type="text" id="fp-q" placeholder="Chercher un pays" value="${esc(q)}" style="flex:1;min-width:160px" aria-label="Chercher un pays">
         <select id="fp-reg" style="width:auto">${REGIONS.map(r => `<option ${r === region ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
       <div class="fp-list" id="fp-list"></div>`;
-    el.querySelector('#fp-back').onclick = back;
+    el.querySelector('#fp-back').onclick = goBack;
     const list = () => {
       const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
       const items = all.filter(x => (region === 'Tous' || x.f.info.r === region) && (!q || norm(x.f.info.n).includes(norm(q))))
@@ -112,16 +115,19 @@ export function mountLibrary(el, api, back) {
     el.querySelector('#zr').onclick = () => sel.call(zm.transform, zoomIdentity);
   }
   const open = code => showFiche(el, code, api, () => { draw(); });
-  draw().catch(() => { el.innerHTML = '<p class="muted">Fiches indisponibles (pas de réseau ?). Réessaie plus tard.</p><button class="btn" id="fp-back">‹ Exercices</button>'; el.querySelector('#fp-back').onclick = back; });
+  draw().catch(() => { el.innerHTML = '<p class="muted">Fiches indisponibles (pas de réseau ?). Réessaie plus tard.</p><button class="btn" id="fp-back">‹ Exercices</button>'; el.querySelector('#fp-back').onclick = goBack; });
 }
 
 // ---------------------------------------------------------------- une fiche
 export async function showFiche(el, code, api, back) {
   const { esc, S, toast } = api; css();
+  const nav = window.mesaNav?.active() ? window.mesaNav : null;
+  nav?.push(back);
+  const goBack = () => nav ? nav.back() : back();
   el.innerHTML = '<p class="muted">Chargement de la fiche…</p>';
   let f, world;
   try { [f, world] = await Promise.all([loadFiche(code), loadWorld().catch(() => null)]); }
-  catch { el.innerHTML = '<p class="muted">Fiche indisponible (pas de réseau ?).</p><button class="btn" id="fp-back">‹ Retour</button>'; el.querySelector('#fp-back').onclick = back; return; }
+  catch { el.innerHTML = '<p class="muted">Fiche indisponible (pas de réseau ?).</p><button class="btn" id="fp-back">‹ Retour</button>'; el.querySelector('#fp-back').onclick = goBack; return; }
   const flag = world?.flags?.[code.toLowerCase()];
   const s = f.sections || {};
   const sec = ([id, title]) => {
@@ -144,7 +150,7 @@ export async function showFiche(el, code, api, back) {
         <div class="tiny muted">${l ? 'Touche à nouveau pour la remettre « à lire ».' : `Marquer la fiche comme lue ajoute ${f.cartes?.length || 0} carte${(f.cartes?.length || 0) > 1 ? 's' : ''} au paquet « Fiches pays » des Cartes de révision.`}</div>
       </div>
       <div id="fp-qz"></div>`;
-    el.querySelector('#fp-back').onclick = back;
+    el.querySelector('#fp-back').onclick = goBack;
     el.querySelectorAll('[data-go]').forEach(a => a.onclick = e => {
       e.preventDefault();
       if (a.dataset.go === 'quiz') { quiz(); return; }
