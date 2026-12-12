@@ -158,14 +158,22 @@ export function mount(el, api) {
         .attr('cx', d => path.centroid(mainPart(d))[0]).attr('cy', d => path.centroid(mainPart(d))[1])
         .style('fill', 'transparent').style('cursor', 'pointer')
         .on('click', (ev, d) => onMapClick(d));
+      // deux voisins très proches (Saint-Martin français et néerlandais) : chaque zone de sélection
+      // s'arrête à mi-chemin du point voisin, pour qu'aucune ne recouvre l'autre
+      const pts = small.map(d => path.centroid(mainPart(d)));
+      gSel.selectAll('circle.hit').each(function (d) {
+        const [x, y] = path.centroid(mainPart(d));
+        let m = Infinity; pts.forEach(([a, b]) => { const r = Math.hypot(a - x, b - y); if (r > 1e-6 && r < m) m = r; });
+        if (m < Infinity) this.dataset.half = m / 2;
+      });
     }
-    zoomer = zoom().scaleExtent([1, 30]).translateExtent([[-300, -300], [W + 300, H + 300]])
+    zoomer = zoom().scaleExtent([1, 1000]).translateExtent([[-300, -300], [W + 300, H + 300]])
       .on('zoom', ev => { gSel.attr('transform', ev.transform); sizeCircles(ev.transform.k); });
     svgSel.call(zoomer).on('dblclick.zoom', null);
     sizeCircles(1);
     svgSel.on('click.next', () => { if (waiting) next(); });
-    el.querySelector('#zi').onclick = () => svgSel.call(zoomer.scaleBy, 1.6);
-    el.querySelector('#zo').onclick = () => svgSel.call(zoomer.scaleBy, 1 / 1.6);
+    el.querySelector('#zi').onclick = () => svgSel.call(zoomer.scaleBy, 2);
+    el.querySelector('#zo').onclick = () => svgSel.call(zoomer.scaleBy, 1 / 2);
     el.querySelector('#zr').onclick = () => svgSel.call(zoomer.transform, zoomIdentity);
   }
 
@@ -185,7 +193,7 @@ export function mount(el, api) {
 
   // rayon des points en pixels d'écran, quel que soit le zoom et la taille de la carte (data-r = pixels)
   const px = () => VW / (svgSel.node().getBoundingClientRect().width || VW);
-  function sizeCircles(k = zoomTransform(svgSel.node()).k) { const f = px() / k; gSel.selectAll('circle').attr('r', function () { return (this.dataset.r || 6) * f; }); }
+  function sizeCircles(k = zoomTransform(svgSel.node()).k) { const f = px() / k; gSel.selectAll('circle').attr('r', function () { const r = (this.dataset.r || 6) * f; return this.dataset.half ? Math.max(Math.min(r, +this.dataset.half), 4 * f) : r; }); }
   const marks = sel => gSel.selectAll(sel);
   function setClass(id, cls, on = true) { marks(`[data-id="${CSS.escape(id)}"]`).classed(cls, on); }
   function clearMarks() { marks('.good,.bad,.target,.sel').classed('good', false).classed('bad', false).classed('target', false).classed('sel', false); }

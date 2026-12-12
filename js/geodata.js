@@ -13,7 +13,15 @@ export async function loadWorld() {
     json('data/flags.json').catch(() => ({})), json('data/outremer.json').catch(() => null),
   ]);
   fixCapitals(info);
-  const feats = feature(topo, topo.objects.countries).features;
+  // Un même pays peut venir en plusieurs morceaux dans la carte (l'Australie et ses îlots Ashmore-et-Cartier
+  // portent le même code) : on les réunit en un seul, sinon le pays sort deux fois dans les questions.
+  const feats = [];
+  for (const f of feature(topo, topo.objects.countries).features) {
+    const prev = f.id != null && feats.find(x => String(x.id) === String(f.id));
+    if (!prev) { feats.push(f); continue; }
+    const polys = g => g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+    prev.geometry = { type: 'MultiPolygon', coordinates: [...polys(prev.geometry), ...polys(f.geometry)] };
+  }
   if (om) {
     Object.assign(info, om.countries || {});
     Object.assign(flags, om.flags || {});
