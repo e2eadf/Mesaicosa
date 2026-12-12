@@ -7,6 +7,7 @@ export const BUILTIN = [
   { id: 'cap', name: 'Capitales du monde', perDay: 10 },
   { id: 'finance', name: 'Finance (in English, termes FR)', perDay: 8 },
   { id: 'bible', name: 'Versets (Louis Segond 1910)', perDay: 2, verse: true },
+  { id: 'pays', name: 'Fiches pays', perDay: 5 },
   { id: 'mine', name: 'Mes cartes', perDay: 10 },
 ];
 
