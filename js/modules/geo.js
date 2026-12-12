@@ -1,5 +1,6 @@
 import { geoNaturalEarth1, geoPath, geoArea, zoom, zoomIdentity, zoomTransform, interpolateZoom, select } from '../../vendor/geo.js';
 import { loadWorld } from '../geodata.js';
+import { mountLibrary, openOverlay, hasFiche } from './fiches.js';
 
 const nf = new Intl.NumberFormat('fr-FR');
 const curName = code => { try { const n = new Intl.DisplayNames(['fr'], { type: 'currency' }).of(code); return n.charAt(0).toUpperCase() + n.slice(1); } catch { return code; } };
@@ -27,7 +28,7 @@ const regionLabel = r => r === ALL ? 'Monde' : r;
 
 export function mount(el, api) {
   const { esc, S } = api;
-  const saved = (() => { const h = api.history(); return h.length ? h[h.length - 1].details : {}; })();
+  const saved = (() => { const h = api.history().filter(s => s.details?.mode !== 'fiche'); return h.length ? h[h.length - 1].details : {}; })();
   let mode = saved.mode || 'ou';
   let region = REGIONS.includes(saved.region) ? saved.region : (saved.region === 'Monde' ? ALL : 'Europe');
   let count = saved.count ?? 10;
@@ -54,6 +55,9 @@ export function mount(el, api) {
   function intro() {
     const hist = api.history().slice(-6).reverse();
     el.innerHTML = `
+      <div class="card suggest spread" style="margin-bottom:12px;gap:10px"><div><b>📖 Fiches pays</b>
+        <div class="small muted">Histoire, politique, économie, culture… pays par pays, avec quiz et cartes de révision.</div></div>
+        <button class="btn primary" id="fiches">Ouvrir</button></div>
       <div class="card">
         <div style="display:grid;gap:14px">
           <div><div class="small muted" style="margin-bottom:6px">Exercice</div>${seg('mode', MODES, mode)}</div>
@@ -69,7 +73,7 @@ export function mount(el, api) {
         <p class="tiny muted" style="margin-bottom:0">Touche un pays pour le sélectionner, puis « Valider » (ou touche-le deux fois de suite). Les pays que tu rates reviennent plus souvent. Pince ou molette pour zoomer, glisse pour te déplacer.</p>
       </div>
       ${hist.length ? `<h2>Dernières séances</h2><table class="hist"><tr><th>Date</th><th>Exercice</th><th>Zone</th><th>Score</th></tr>
-        ${hist.map(s => `<tr><td>${esc(s.date)}</td><td>${esc((MODES.find(m => m[0] === s.details.mode) || [, ''])[1])}</td><td>${esc(regionLabel(s.details.region))}</td><td>${s.details.ok}/${s.details.n} · ${s.score} %</td></tr>`).join('')}</table>` : ''}
+        ${hist.map(s => `<tr><td>${esc(s.date)}</td><td>${esc(s.details.mode === 'fiche' ? 'Quiz de fiche' : (MODES.find(m => m[0] === s.details.mode) || [, ''])[1])}</td><td>${esc(s.details.mode === 'fiche' ? (s.details.pays || '') : regionLabel(s.details.region))}</td><td>${s.details.ok}/${s.details.n} · ${s.score} %</td></tr>`).join('')}</table>` : ''}
       <h2>Tes points faibles</h2><div id="weak" class="small muted">—</div>`;
     const info = () => {
       if (!data) return;
@@ -82,6 +86,7 @@ export function mount(el, api) {
     el.querySelector('#reg').onchange = e => { region = e.target.value; info(); };
     el.querySelector('#terr').onchange = e => { terr = e.target.checked; info(); };
     el.querySelector('#go').onclick = start;
+    el.querySelector('#fiches').onclick = () => mountLibrary(el, api, intro);
     loadData().then(d => {
       data = d; info();
       const st = S.geoStats();
@@ -303,6 +308,11 @@ export function mount(el, api) {
     const fiche = el.querySelector('#fiche');
     fiche.addEventListener('click', e => { e.stopPropagation(); next(); });
     el.querySelector('#say').addEventListener('click', e => { e.stopPropagation(); speak(`${i.n}. ${i.om ? 'Chef-lieu' : 'Capitale'} : ${i.c || 'aucune'}.`); });
+    hasFiche(i.i2).then(ok => {
+      if (!ok || !fiche.isConnected) return;
+      fiche.querySelector('.fiche-top').insertAdjacentHTML('beforeend', '<button class="btn small" id="full">📖 Fiche complète</button>');
+      fiche.querySelector('#full').addEventListener('click', e => { e.stopPropagation(); openOverlay(i.i2.toUpperCase(), api); });
+    });
     if (mode === 'nom') {
       el.querySelector('#choices').insertAdjacentHTML('beforeend', '<button class="btn primary" id="nxt">Suivant</button>');
       el.querySelector('#nxt').onclick = next;

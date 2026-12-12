@@ -25,6 +25,7 @@ function blank() {
     cards: [],       // cartes personnelles ou reçues par paquet : {id, deck, front, back, deleted, t}
     poems: [],       // textes à apprendre par cœur : {id, title, author, source, stanzas: [[vers]], deleted, t}
     memoLvl: {},     // strophe -> {v: niveau de masquage atteint, t}
+    paysLu: {},      // code ISO2 -> {v: {date}, t} : fiches pays lues
     lastExport: 0,
     lastImport: 0,
   };
@@ -51,6 +52,7 @@ export function currentUser() { return cred?.user || ''; }
 
 async function persist() {
   const box = await C.encryptText(key, JSON.stringify(state));
+  memoryOnly = false;   // un enregistrement réussi lève l'alerte ; writeLS la remet en cas d'échec
   writeLS(VAULT, JSON.stringify({ v: 1, salt: vaultMeta.salt, iter: vaultMeta.iter, ...box }));
 }
 
@@ -162,6 +164,7 @@ export function geoStats() {
 }
 function migrate() {
   state.geo2 ||= {};
+  state.paysLu ||= {};
   if (state.geo && Object.keys(state.geo).length && !Object.keys(state.geo2).length) {
     for (const id in state.geo) state.geo2[id] = { [state.deviceId]: { ok: state.geo[id].ok || 0, ko: state.geo[id].ko || 0 } };
     state.geo = {};
@@ -179,7 +182,7 @@ function mergeList(a = [], b = []) {
   for (const x of b) { const y = m.get(x.id); if (!y || (x.t || 0) > (y.t || 0)) m.set(x.id, x); }
   return [...m.values()];
 }
-const MAPS = ['tt', 'checks', 'weights', 'overrides', 'srs', 'srsCfg', 'memoLvl'];
+const MAPS = ['tt', 'checks', 'weights', 'overrides', 'srs', 'srsCfg', 'memoLvl', 'paysLu'];
 const LISTS = ['objectives', 'sessions', 'reviews', 'domains', 'typingTexts', 'readingTexts', 'cards', 'poems'];
 
 function mergeBackup(inc) {
