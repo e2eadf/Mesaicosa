@@ -1,9 +1,10 @@
 // Touche retour du téléphone (ou du navigateur) dans une activité du Gymnase : on revient à l'écran
 // précédent de l'activité (fiche → bibliothèque, séance → menu de l'exercice) ; depuis le menu de
-// l'activité, à la page d'avant (Gymnase, Aujourd'hui…).
+// l'activité, au Gymnase. Deux appuis rapides ramènent directement au Gymnase, d'où que l'on soit.
 // Une entrée d'historique « garde » est ajoutée en entrant dans une activité : la touche retour la consomme,
 // et l'on décide ici quoi afficher. Les modules peuvent empiler leurs propres retours (window.mesaNav.push).
-const nav = { hash: null, stack: [], home: null, body: null };
+const nav = { hash: null, stack: [], home: null, body: null, last: 0 };
+const toGym = () => { nav.body = null; location.replace('#gymnase'); };
 
 function enter() {
   if (!location.hash.startsWith('#ex/')) { nav.hash = null; return; }
@@ -23,14 +24,16 @@ new MutationObserver(() => { const b = document.getElementById('ex-body'); if (b
 
 window.addEventListener('popstate', e => {
   if (e.state?.exGuard || !nav.hash || location.hash !== nav.hash || !nav.body?.isConnected) return;
-  if (nav.stack.length) {
+  const now = Date.now(), double = now - nav.last < 700; nav.last = now;
+  if (double) toGym();
+  else if (nav.stack.length) {
     nav.stack.pop()();
     if (!nav.stack.length) nav.home = nav.body.firstElementChild;
     history.pushState({ exGuard: true }, '', location.hash);
   } else if (nav.home && nav.body.firstElementChild !== nav.home) {
     nav.body = null;   // l'activité est réaffichée depuis son menu (le routeur remet l'entrée « garde »)
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-  } else history.back();
+  } else toGym();
 });
 
 window.mesaNav = { push: fn => { if (nav.body) nav.stack.push(fn); }, back: () => history.back(), active: () => !!nav.body?.isConnected };
