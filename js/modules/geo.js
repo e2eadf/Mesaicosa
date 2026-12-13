@@ -1,8 +1,9 @@
 import { geoNaturalEarth1, geoPath, geoArea, zoom, zoomIdentity, zoomTransform, interpolateZoom, select } from '../../vendor/geo.js';
 import { loadWorld } from '../geodata.js';
-import { mountLibrary, openOverlay, hasFiche, loadIndex } from './fiches.js';
+import { mountLibrary, openOverlay, hasFiche, loadIndex, showFiche as openFiche } from './fiches.js';
 import { mountCarto, reliefConfig, focusConfig } from './carto.js';
 import { mountChiffres } from './chiffres.js';
+import { coachFor, pickThree, coachHTML, coachCSS, bannerHTML } from '../coach.js';
 
 const nf = new Intl.NumberFormat('fr-FR');
 const curName = code => { try { const n = new Intl.DisplayNames(['fr'], { type: 'currency' }).of(code); return n.charAt(0).toUpperCase() + n.slice(1); } catch { return code; } };
@@ -40,6 +41,7 @@ export function mount(el, api) {
   let fdir = saved.fdir || 'mix';   // sens du quiz des drapeaux
   const inPool = i => i.u || (terr && i.t);
   let data, queue, idx, ok, answered, selected, lastClick, svgSel, gSel, zoomer, path, waiting = false, VW = 960, VH = 520, anim = 0, timeouts = [];
+  let atlasProp = null, targetIds = null;   // séance de l'atlas proposée par le coach
   const later = (fn, ms) => timeouts.push(setTimeout(fn, ms));
 
   function weightedPick(pool, n) {
@@ -60,6 +62,7 @@ export function mount(el, api) {
     const hist = api.history().slice(-6).reverse();
     el.innerHTML = `
       <div class="spread" style="margin-bottom:8px"><button class="btn small" id="at-back">‹ Géographie</button><span class="small muted">🗺 Atlas politique</span></div>
+      ${atlasProp ? bannerHTML(atlasProp, esc) : ''}
       <div class="card">
         <div style="display:grid;gap:14px">
           <div><div class="small muted" style="margin-bottom:6px">Exercice</div>${seg('mode', MODES, mode)}</div>
@@ -90,7 +93,11 @@ export function mount(el, api) {
     el.querySelectorAll('[data-count]').forEach(b => b.onclick = () => { count = Number(b.dataset.count); el.querySelectorAll('[data-count]').forEach(x => x.setAttribute('aria-pressed', x === b)); info(); });
     el.querySelector('#reg').onchange = e => { region = e.target.value; info(); };
     el.querySelector('#terr').onchange = e => { terr = e.target.checked; info(); };
-    el.querySelector('#go').onclick = start;
+    el.querySelector('#go').onclick = () => { targetIds = null; start(); };
+    if (atlasProp) {
+      el.querySelector('#cb-go').onclick = () => { targetIds = atlasProp.preset.ids || null; start(); };
+      el.querySelector('#cb-no').onclick = () => { atlasProp = null; intro(); };
+    }
     el.querySelector('#at-back').onclick = () => window.mesaNav?.active() ? window.mesaNav.back() : hub();
     el.querySelectorAll('[data-focus]').forEach(b => b.onclick = () => mountCarto(el, api, focusConfig(b.dataset.focus), intro));
     loadData().then(d => {
@@ -113,7 +120,8 @@ export function mount(el, api) {
     if (!inEx && window.mesaNav?.active()) { window.mesaNav.push(() => { inEx = false; intro(); }); inEx = true; }
     data = await loadData();
     const pool = poolFor();
-    queue = weightedPick(pool, count || pool.length); idx = 0; ok = 0;
+    const target = targetIds ? shuffle(pool.filter(f => targetIds.includes(String(f.id)))) : [];
+    queue = target.length ? target : weightedPick(pool, count || pool.length); idx = 0; ok = 0;
     if (mode === 'cap' || mode === 'drap') return quizChoice(pool);
     el.innerHTML = `
       <div class="spread small" style="margin-bottom:6px"><span>Question <b id="qn">1</b> / ${queue.length}</span><span><b id="okn">0</b> juste(s)</span>
@@ -400,7 +408,7 @@ export function mount(el, api) {
     const n = Math.min(queue.length, idx + (answered && idx < queue.length ? 1 : 0));
     if (!n) { intro(); return; }
     const pct = Math.round(100 * ok / n);
-    api.save(pct, '%', { mode, region, ok, n, count, terr, total: queue.length, ...(mode === 'drap' ? { fdir } : {}) });
+    api.save(pct, '%', { mode, region, ok, n, count, terr, total: queue.length, ...(mode === 'drap' ? { fdir } : {}), ...(targetIds ? { cible: atlasProp?.kind || 1 } : {}) });
     el.innerHTML = `<div class="card" style="text-align:center;border-color:var(--ok)">
       <h3>${ok} / ${n} · ${pct} %</h3>
       <p class="small muted">${n < queue.length ? `Séance arrêtée après ${n} questions sur ${queue.length}. ` : ''}${pct === 100 ? 'Sans faute. Passe à une autre zone ou un autre exercice.' : 'Les pays manqués reviendront plus souvent.'}</p>
@@ -413,7 +421,9 @@ export function mount(el, api) {
   async function hub() {
     const st = api.history();
     const last = k => { const h = st.filter(k).slice(-1)[0]; return h ? `Dernière séance : ${h.score} % le ${h.date.split('-').reverse().slice(0, 2).join('/')}` : ''; };
+    coachCSS();
     el.innerHTML = `
+      <div id="geo-coach"></div>
       <div class="geo-hub">
         <button class="geo-tile" data-go="fiches"><span class="ico">📖</span><b>Fiches pays</b><span class="small muted">Identité, histoire, politique, économie, culture… pays par pays</span><span class="tiny muted" id="hub-fiches"></span></button>
         <button class="geo-tile" data-go="atlas"><span class="ico">🗺</span><b>Atlas politique</b><span class="small muted">Pays, capitales, drapeaux · focus France, États-Unis, Togo</span><span class="tiny muted">${last(s => MODES.some(m => m[0] === s.details?.mode) || s.details?.mode?.startsWith('focus-'))}</span></button>
@@ -426,12 +436,32 @@ export function mount(el, api) {
       .geo-tile:hover{border-color:var(--accent)}.geo-tile .ico{font-size:30px;line-height:1;margin-bottom:6px}.geo-tile b{font-size:17px}</style>`);
     const go = { fiches: () => mountLibrary(el, api, hub), atlas: () => { window.mesaNav?.push(hub); intro(); }, reliefs: () => mountCarto(el, api, reliefConfig, hub), chiffres: () => mountChiffres(el, api, hub) };
     el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go[b.dataset.go]());
+    coachFor('geo', S).then(props => {
+      const box = el.querySelector('#geo-coach'); if (!box) return;
+      const three = pickThree(props);
+      box.innerHTML = coachHTML(three, esc);
+      box.querySelectorAll('[data-coach]').forEach(b => b.onclick = () => apply(three[b.dataset.coach]));
+    });
     loadIndex().then(ix => {
       const all = Object.keys(ix.pays || {}), lus = all.filter(c => S.getMap('paysLu', c, null)).length;
       const e = el.querySelector('#hub-fiches'); if (e) e.textContent = `${lus} lue${lus > 1 ? 's' : ''} · ${all.length} disponible${all.length > 1 ? 's' : ''}`;
     });
   }
 
-  hub();
+  // ouvre l'espace concerné, avec la séance proposée prête à lancer
+  function apply(p) {
+    const q = p.preset;
+    if (q.space === 'fiches') return openFiche(el, q.open, api, () => mountLibrary(el, api, hub));
+    if (q.space === 'reliefs') return mountCarto(el, api, { ...reliefConfig, preset: p }, hub);
+    if (q.space === 'focus') return mountCarto(el, api, { ...focusConfig(q.code), preset: p }, hub);
+    if (q.space === 'chiffres') return mountChiffres(el, api, hub, p);
+    atlasProp = p;
+    if (q.mode) mode = q.mode;
+    if (q.region) region = REGIONS.includes(q.region) ? q.region : ALL;
+    if (q.count != null) count = q.count;
+    window.mesaNav?.push(hub); intro();
+  }
+
+  if (api.preset) apply(api.preset); else hub();
   return () => { timeouts.forEach(clearTimeout); cancelAnimationFrame(anim); try { speechSynthesis.cancel(); } catch { } };
 }
