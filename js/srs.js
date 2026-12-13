@@ -8,6 +8,8 @@ export const BUILTIN = [
   { id: 'finance', name: 'Finance (in English, termes FR)', perDay: 8 },
   { id: 'bible', name: 'Versets (Louis Segond 1910)', perDay: 2, verse: true },
   { id: 'pays', name: 'Fiches pays', perDay: 5 },
+  { id: 'chiffres', name: 'Chiffres du monde', perDay: 5 },
+  { id: 'ia', name: "Comprendre l'IA", perDay: 5 },
   { id: 'mine', name: 'Mes cartes', perDay: 10 },
 ];
 

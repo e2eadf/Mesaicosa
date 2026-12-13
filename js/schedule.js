@@ -16,7 +16,7 @@ export const MODULES = {
   finance:   { name: 'Finance (cartes en anglais)', ready: true, where: 'Téléphone ou ordinateur', icon: '€' },
   cfa:       { name: 'Finance – cas pratiques (CFA)', ready: true, where: 'À la maison (ordinateur)', icon: '∫' },
   eloquence: { name: 'Éloquence',      ready: false, where: 'Ordinateur (voix)', icon: '◔' },
-  ia:        { name: "Comprendre l'IA", ready: false, where: 'Téléphone', icon: '◇' },
+  ia:        { name: "Comprendre l'IA", ready: true, where: 'Téléphone ou ordinateur', icon: '◇' },
   actus:     { name: 'Actus', ready: true, where: 'Téléphone ou ordinateur', icon: '◎' },
   bible:     { name: 'Versets bibliques', ready: true, where: 'Téléphone ou ordinateur', icon: '✝' },
   natur:     { name: 'Naturalisation (examen civique)', ready: true, where: 'Téléphone ou ordinateur', icon: '⚑' },
