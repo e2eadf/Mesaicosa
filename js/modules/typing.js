@@ -1,4 +1,5 @@
 import { TYPING_TEXTS } from '../content.js';
+import { coachFor, pickThree, coachHTML, coachCSS, markMany } from '../coach.js';
 
 const norm = s => s.replace(/[“”]/g, '"').replace(/[’‘]/g, "'").replace(/[  ]/g, ' ').replace(/…/g, '...');
 
@@ -54,6 +55,16 @@ const drillText = kind => {
   while (out.join(' ').length < 90) out.push(pickU());
   return out.join(' ');
 };
+// Série ciblée (proposée par le coach) : des mots des textes qui contiennent les touches à travailler
+function cibleText(focus, texts) {
+  const words = [...new Set(texts.join(' ').split(/\s+/).map(w => w.replace(/^[«"(]+|[»")]+$/g, '')).filter(w => w && w.length <= 14))];
+  const pickA = a => a[Math.floor(Math.random() * a.length)];
+  const by = Object.fromEntries(focus.map(c => [c, words.filter(w => w.includes(c))]));
+  const out = [];
+  for (const c of focus) { const ws = by[c]; if (ws.length) for (let i = 0; i < 3; i++) out.push(pickA(ws)); else out.push(c + c + c, 'a' + c + 'e', c + 'a' + c); }
+  while (out.join(' ').length < 120) { const c = pickA(focus), ws = by[c]; out.push(ws.length ? pickA(ws) : c + c); }
+  return out.join(' ');
+}
 const LETTERS = 'azertyuiopqsdfghjklmwxcvbn'.split('').concat(['é', 'è', 'à', 'ç', 'ù']);
 const MODES = [['texte', 'Textes'], ['syll', 'Syllabes et chaînes'], ['lettres', 'Lettres éclair']];
 let modePref = (() => { try { return localStorage.getItem('mesaicosa.typemode') || 'texte'; } catch { return 'texte'; } })();
@@ -62,12 +73,33 @@ let drillPref = (() => { try { return localStorage.getItem('mesaicosa.typedrill'
 let uiPref = (() => { try { return localStorage.getItem('mesaicosa.kb') !== 'off'; } catch { return true; } })();
 
 export function mount(el, api) {
-  const { esc } = api;
+  const { esc, S } = api;
   let text, typed, errors, start, timer, finished;
+  // séance proposée par le coach (n'écrase pas tes réglages habituels)
+  let prop = null, focus = null, goal = null, props = [];
+  let keyOk = {}, keyKo = {};   // justes et fautes par touche, pour repérer les touches faibles
+  function apply(p) {
+    prop = p; const q = p?.preset || {};
+    focus = q.focus || null; goal = q.goal || null;
+    if (q.mode) modePref = q.mode;
+    if (q.drill) drillPref = q.drill;
+  }
+  if (api.preset) apply(api.preset);
+  coachCSS();
+  const coachBox = () => `<div id="ty-coach"></div>`;
+  function fillCoach() {
+    coachFor('typing', S).then(all => {
+      const box = el.querySelector('#ty-coach'); if (!box) return;
+      props = pickThree(all);
+      box.innerHTML = coachHTML(props, esc, prop?.title);
+      box.querySelectorAll('[data-coach]').forEach(b => b.onclick = () => { apply(props[b.dataset.coach]); start0(); });
+    });
+  }
+  const textPool = () => [...TYPING_TEXTS, ...api.S.alive('typingTexts').map(x => x.text)].map(norm);
 
   function pick() {
-    if (modePref === 'syll') return drillText(drillPref);
-    const pool = [...TYPING_TEXTS, ...api.S.alive('typingTexts').map(x => x.text)].map(norm);
+    if (modePref === 'syll') return drillPref === 'cible' && focus?.length ? cibleText(focus, textPool()) : drillText(DRILLS[drillPref] ? drillPref : 'bi');
+    const pool = textPool();
     const used = {}; const hist = api.history();
     hist.forEach(s => { if (s.details.tid) used[s.details.tid] = (used[s.details.tid] || 0) + 1; });
     const recent = new Set(hist.slice(-5).map(s => s.details.tid));
@@ -101,10 +133,13 @@ export function mount(el, api) {
   }
 
   const modeBar = () => `<div class="seg" role="group" aria-label="Mode" style="flex-wrap:wrap;margin-bottom:10px">${MODES.map(([k, l]) => `<button data-mode="${k}" aria-pressed="${k === modePref}">${l}</button>`).join('')}</div>
-    ${modePref === 'syll' ? `<div class="seg" role="group" aria-label="Exercice" style="flex-wrap:wrap;margin-bottom:10px">${Object.entries(DRILLS).map(([k, d]) => `<button data-drill="${k}" aria-pressed="${k === drillPref}">${d.label}</button>`).join('')}</div>` : ''}`;
+    ${modePref === 'syll' ? `<div class="seg" role="group" aria-label="Exercice" style="flex-wrap:wrap;margin-bottom:10px">${Object.entries(DRILLS).map(([k, d]) => `<button data-drill="${k}" aria-pressed="${k === drillPref}">${d.label}</button>`).join('')}${focus?.length ? `<button data-drill="cible" aria-pressed="${drillPref === 'cible'}">Ciblé : ${esc(focus.join(' '))}</button>` : ''}</div>` : ''}
+    ${modePref === 'lettres' && focus?.length ? `<p class="small" style="margin:0 0 8px">Lettres ciblées : <b>${esc(focus.join(' '))}</b> (elles sortent plus souvent)</p>` : ''}
+    ${goal ? `<p class="small" style="margin:0 0 8px">Objectif : ${[goal.wpm ? `<b>${goal.wpm} mots/min</b>` : '', goal.acc ? `<b>${goal.acc} %</b> de précision au moins` : '', goal.lpm ? `<b>${goal.lpm} lettres/min</b>` : ''].filter(Boolean).join(' et ')}</p>` : ''}`;
   const bindModes = () => {
-    el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { modePref = b.dataset.mode; try { localStorage.setItem('mesaicosa.typemode', modePref); } catch { } start0(); });
-    el.querySelectorAll('[data-drill]').forEach(b => b.onclick = () => { drillPref = b.dataset.drill; try { localStorage.setItem('mesaicosa.typedrill', drillPref); } catch { } start0(); });
+    el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { modePref = b.dataset.mode; prop = null; goal = null; if (modePref !== 'lettres' && drillPref !== 'cible') focus = null; try { localStorage.setItem('mesaicosa.typemode', modePref); } catch { } start0(); });
+    el.querySelectorAll('[data-drill]').forEach(b => b.onclick = () => { drillPref = b.dataset.drill; prop = null; goal = null; if (drillPref !== 'cible') { focus = null; try { localStorage.setItem('mesaicosa.typedrill', drillPref); } catch { } } start0(); });
+    fillCoach();
   };
   const start0 = () => { clearInterval(timer); modePref === 'lettres' ? letters() : setup(); };
 
@@ -113,7 +148,8 @@ export function mount(el, api) {
     clearInterval(timer); finished = false;
     const N = 30; let i = 0, cur = '', shownAt = 0, times = [], miss = 0, started = false;
     const hist = api.history().filter(s => s.details.mode === 'lettres').slice(-5).reverse();
-    el.innerHTML = `${modeBar()}
+    let missCur = 0; const rec = [];
+    el.innerHTML = `${coachBox()}${modeBar()}
       <div class="spread small" style="margin-bottom:10px"><span>Lettre <b id="li">0</b> / ${N}</span><span>Erreurs <b id="lm">0</b></span><span>Moyenne <b id="lt">—</b> ms</span></div>
       <div class="card" id="lbox" tabindex="0" style="text-align:center;padding:30px 10px;cursor:pointer">
         <div id="lch" style="font-size:96px;font-weight:700;line-height:1;font-family:var(--mono, monospace)">▶</div>
@@ -124,27 +160,29 @@ export function mount(el, api) {
         ${hist.map(s => `<tr><td>${esc(s.date)}</td><td>${s.score}</td><td>${s.details.avg} ms</td><td>${s.details.acc} %</td></tr>`).join('')}</table>` : ''}`;
     bindModes();
     const inp = el.querySelector('#lin'), box = el.querySelector('#lbox');
-    const focus = () => inp.focus();
+    const focusIn = () => inp.focus();
     const nextLetter = () => {
-      let c; do { c = LETTERS[Math.floor(Math.random() * LETTERS.length)]; } while (c === cur);
+      const src = focus?.length && Math.random() < 0.6 ? focus : LETTERS;
+      let c; do { c = src[Math.floor(Math.random() * src.length)]; } while (c === cur && src.length > 1);
+      missCur = 0;
       cur = c; shownAt = performance.now();
       el.querySelector('#lch').textContent = c; el.querySelector('#li').textContent = i + 1;
     };
-    const go = () => { if (started) return; started = true; el.querySelector('#lmsg').textContent = 'Tape la lettre affichée.'; nextLetter(); focus(); };
-    box.addEventListener('click', () => { go(); focus(); });
+    const go = () => { if (started) return; started = true; el.querySelector('#lmsg').textContent = 'Tape la lettre affichée.'; nextLetter(); focusIn(); };
+    box.addEventListener('click', () => { go(); focusIn(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
     inp.addEventListener('input', e => {
       const v = norm(e.target.value); e.target.value = '';
       if (!started || finished || !v) return;
       const ch = v[v.length - 1].toLowerCase();
       if (ch === cur) {
-        times.push(performance.now() - shownAt); i++;
+        times.push(performance.now() - shownAt); rec.push([cur, times[times.length - 1], missCur]); i++;
         const avg = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
         el.querySelector('#lt').textContent = avg;
         if (i >= N) return done();
         nextLetter();
       } else {
-        miss++; el.querySelector('#lm').textContent = miss;
+        miss++; missCur++; el.querySelector('#lm').textContent = miss;
         const l = el.querySelector('#lch'); l.style.color = 'var(--ko)'; setTimeout(() => { l.style.color = ''; }, 200);
       }
     });
@@ -154,18 +192,23 @@ export function mount(el, api) {
       const lpm = Math.round(60000 / avg), acc = Math.round(100 * N / (N + miss));
       const prev = api.history().filter(s => s.details.mode === 'lettres');
       const best = prev.length ? Math.max(...prev.map(x => x.score)) : 0;
-      api.save(lpm, 'lettres/min', { mode: 'lettres', avg, acc, n: N });
+      // lettre ratée, ou trouvée nettement plus lentement que d'habitude : à retravailler
+      const med = times.slice().sort((a, b) => a - b)[Math.floor(times.length / 2)], per = {};
+      for (const [c, t, m] of rec) { const r = per[c] ||= [0, 0]; if (m || t > med * 1.5) r[1]++; else r[0]++; }
+      markMany(S, Object.entries(per).map(([c, [o, k]]) => ['l:' + c, o, k]));
+      api.save(lpm, 'lettres/min', { mode: 'lettres', avg, acc, n: N, ...(focus?.length ? { focus: focus.join('') } : {}), ...(prop ? { cible: prop.kind } : {}) });
       el.querySelector('#lch').textContent = '✓';
-      el.querySelector('#lmsg').innerHTML = `<b>${lpm} lettres/min</b> · ${avg} ms en moyenne · ${acc} % de précision${lpm > best ? ' · record !' : ''}<br><button class="btn primary" id="lag" style="margin-top:10px">Recommencer</button>`;
+      el.querySelector('#lmsg').innerHTML = `<b>${lpm} lettres/min</b> · ${avg} ms en moyenne · ${acc} % de précision${lpm > best ? ' · record !' : ''}${goal?.lpm ? (lpm >= goal.lpm ? ' · objectif atteint' : ` · objectif ${goal.lpm} lettres/min`) : ''}<br><button class="btn primary" id="lag" style="margin-top:10px">Recommencer</button>`;
       el.querySelector('#lag').onclick = letters;
     }
-    setTimeout(focus, 50);
+    setTimeout(focusIn, 50);
   }
 
   function setup() {
-    text = pick(); typed = ''; errors = 0; start = 0; finished = false; clearInterval(timer);
+    text = pick(); typed = ''; errors = 0; start = 0; finished = false; clearInterval(timer); keyOk = {}; keyKo = {};
     const hist = api.history().filter(s => (s.details.mode || 'texte') === modePref).slice(-5).reverse();
     el.innerHTML = `
+      ${coachBox()}
       ${modeBar()}
       ${trend()}
       <div class="spread small" style="margin-bottom:10px">
@@ -255,7 +298,10 @@ export function mount(el, api) {
     const v = norm(e.target.value);
     if (!start && v.length) { start = Date.now(); timer = setInterval(tick, 500); }
     if (v.length > typed.length) {
-      for (let i = typed.length; i < v.length && i < text.length; i++) if (v[i] !== text[i]) errors++;
+      for (let i = typed.length; i < v.length && i < text.length; i++) {
+        const c = text[i]; if (c === ' ') { if (v[i] !== c) errors++; continue; }
+        if (v[i] !== c) { errors++; keyKo[c] = (keyKo[c] || 0) + 1; } else keyOk[c] = (keyOk[c] || 0) + 1;
+      }
     }
     typed = v.slice(0, text.length);
     draw(); tick();
@@ -266,14 +312,17 @@ export function mount(el, api) {
   function finish() {
     finished = true; clearInterval(timer);
     const s = stats();
-    api.save(s.wpm, 'mots/min', { mode: modePref, drill: modePref === 'syll' ? drillPref : undefined, acc: s.acc, secs: Math.round(s.secs), chars: text.length, tid: modePref === 'texte' ? tid(text) : undefined, kb: uiPref });
+    markMany(S, [...new Set([...Object.keys(keyOk), ...Object.keys(keyKo)])].map(c => ['k:' + c, keyOk[c] || 0, keyKo[c] || 0]));
+    api.save(s.wpm, 'mots/min', { mode: modePref, drill: modePref === 'syll' ? drillPref : undefined, acc: s.acc, secs: Math.round(s.secs), chars: text.length, tid: modePref === 'texte' ? tid(text) : undefined, kb: uiPref,
+      ...(drillPref === 'cible' && modePref === 'syll' ? { focus: (focus || []).join('') } : {}), ...(prop ? { cible: prop.kind } : {}) });
+    const goalMsg = goal ? ((!goal.wpm || s.wpm >= goal.wpm) && (!goal.acc || s.acc >= goal.acc) ? 'Objectif atteint. ' : `Objectif : ${[goal.wpm ? goal.wpm + ' mots/min' : '', goal.acc ? goal.acc + ' %' : ''].filter(Boolean).join(' et ')}. `) : '';
     const best = Math.max(...api.history().filter(x => (x.details.mode || 'texte') === modePref).map(x => x.score));
     const advice = s.acc < 85 ? "Précision encore basse : c'est normal en apprenant à taper sans regarder. Ralentis volontairement et garde les yeux sur l'écran."
       : s.acc < 95 ? 'Bonne progression. Continue à viser la régularité ; la vitesse viendra seule.'
       : 'Très bonne précision : tu peux essayer d\'accélérer un peu.';
     el.insertAdjacentHTML('afterbegin', `<div class="card" style="margin-bottom:14px;border-color:var(--ok)">
       <h3>${s.wpm} mots/min · ${s.acc} % de précision</h3>
-      <p class="small muted" style="margin:4px 0 10px">${s.wpm >= best ? 'Record de vitesse ! ' : ''}${advice}</p>
+      <p class="small muted" style="margin:4px 0 10px">${goalMsg}${s.wpm >= best ? 'Record de vitesse ! ' : ''}${advice}</p>
       <button class="btn primary" id="again">${modePref === 'syll' ? 'Série suivante' : 'Texte suivant'}</button></div>`);
     el.querySelector('#again').onclick = setup;
     el.querySelector('#again').focus();
