@@ -3,6 +3,7 @@ import { CATS, MODULES, minutes, blocksFor, sleepFor, isWeekday, templateDay, va
 import { mountEditor } from './editor.js';
 import { APP_VERSION } from './version.js';
 import { viewStats } from './stats.js';
+import { COACHED, coachFor, pickOne, launch, coachCSS, KINDS } from './coach.js';
 
 export { APP_VERSION };
 const view = document.getElementById('view');
@@ -102,7 +103,8 @@ function viewDay(date, mode) {
     return `<div class="block c-${b.k} ${on ? 'done' : ''} ${now ? 'now' : ''}">
       <div class="time">${hfr(b.s)}<br>${hfr(b.e)}</div>
       <div><div class="lbl">${esc(b.l)}</div>${b.sub ? `<div class="sub">${esc(b.sub)}</div>` : ''}
-        ${mods || extra ? `<div class="mods">${mods}${extra}</div>` : ''}</div>
+        ${mods || extra ? `<div class="mods">${mods}${extra}</div>` : ''}
+        ${!on ? (b.mods || []).filter(m => MODULES[m]?.ready && COACHED.includes(m)).map(m => `<div class="coach-slot" data-cmod="${m}"></div>`).join('') : ''}</div>
       <button class="chk" role="checkbox" aria-checked="${on}" aria-label="Marquer « ${esc(b.l)} » comme fait" data-chk="${b.id}">${on ? '✓' : ''}</button>
     </div>`;
   };
@@ -115,6 +117,16 @@ function viewDay(date, mode) {
     <div class="row" style="margin-top:14px"><a class="btn" href="#jour/${date}/edit">✎ Modifier ce jour</a></div>
   `);
 
+  // séance précise proposée sous l'activité prévue (points faibles, à consolider, à découvrir)
+  if (date >= today()) {
+    coachCSS();
+    const slots = [...view.querySelectorAll('.coach-slot')];
+    slots.forEach((slot, i) => coachFor(slot.dataset.cmod, S).then(all => {
+      const p = pickOne(all, i); if (!p || !slot.isConnected) return;
+      slot.innerHTML = `<a href="#ex/${p.mod}" class="coach-link">${KINDS[p.kind][1]} ${esc(p.title)}</a>`;
+      slot.querySelector('a').onclick = e => { e.preventDefault(); launch(p); };
+    }));
+  }
   view.querySelector('#tt')?.addEventListener('click', () => {
     S.setMap('tt', date, !isTT(date));
     toast(isTT(date) ? 'Journée passée en télétravail' : 'Journée au bureau');
@@ -275,13 +287,26 @@ function viewGym() {
   };
   render(`
     <div class="spread"><h1>Gymnase</h1><a class="btn small" href="#stats">📈 Statistiques</a></div>
-    <p class="muted small">Des séances courtes et mesurées. La suggestion tient compte de tes priorités (Boussole) et de ce que tu n'as pas travaillé récemment.</p>
+    <p class="muted small">Des séances courtes et mesurées. La suggestion tient compte de tes priorités (Boussole), de ce que tu n'as pas travaillé récemment et, pour la dactylographie, la géographie et l'IA, de tes points faibles, de tes points forts et de ce que tu n'as pas encore exploré.</p>
     <div class="card suggest" style="margin:14px 0">
       <div class="small muted">Suggestion du moment</div>
       <div class="row" style="margin-top:8px">${sug.map(m => `<a class="btn primary" href="#ex/${m}">${MODULES[m].icon} ${esc(MODULES[m].name)}</a>`).join('')}</div>
+      <div id="gym-coach" style="display:grid;gap:8px;margin-top:10px"></div>
     </div>
     <div class="grid">${Object.keys(MODULES).map(card).join('')}</div>
   `);
+  // une séance précise pour chaque activité suivie de près (dactylographie, géographie, IA)
+  coachCSS();
+  const mods = [...sug.filter(m => COACHED.includes(m)), ...COACHED.filter(m => !sug.includes(m) && MODULES[m]?.ready && S.getMap('weights', 'mod-' + m, 2) > 0)];
+  Promise.all(mods.map((m, i) => coachFor(m, S).then(all => pickOne(all, i)))).then(ps => {
+    const box = document.getElementById('gym-coach'); if (!box) return;
+    const list = ps.filter(Boolean);
+    if (!list.length) return;
+    box.innerHTML = `<div class="small muted">Séances précises, d'après tes résultats</div>` + list.map((p, i) => `<div class="coach-row"><span class="pill coach-${p.kind}">${KINDS[p.kind][1]} ${KINDS[p.kind][0]}</span>
+      <div class="coach-t"><div>${MODULES[p.mod].icon} ${esc(p.title)}</div><div class="tiny muted">${esc(p.why)}</div></div>
+      <button class="btn small" data-gc="${i}">Lancer</button></div>`).join('');
+    box.querySelectorAll('[data-gc]').forEach(b => b.onclick = () => launch(list[b.dataset.gc]));
+  });
 }
 
 async function viewExercise(id) {
@@ -292,8 +317,11 @@ async function viewExercise(id) {
   let mod;
   try { mod = await import(`./modules/${id}.js`); }
   catch { body.innerHTML = updateMsg(); return; }
+  // séance précise choisie ailleurs (Aujourd'hui, Gymnase) : transmise une seule fois à l'activité
+  const preset = window.mesaPreset?.mod === id ? window.mesaPreset : null;
+  window.mesaPreset = null;
   const api = {
-    S, esc, toast,
+    S, esc, toast, preset,
     save(score, unit, details) { S.addSession(id, score, unit, details); },
     history: () => S.sessionsOf(id),
   };
