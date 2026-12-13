@@ -1,5 +1,6 @@
 // Chiffres du monde (Géographie) : chiffres clés sur l'état du monde, par thème, avec quiz et cartes de révision.
 // Données publiques : data/chiffres.json (valeur, année, source, lien, et trois leurres pour le quiz).
+import { bannerHTML, coachCSS } from '../coach.js';
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 function css() {
@@ -15,7 +16,7 @@ function css() {
   </style>`);
 }
 
-export function mountChiffres(el, api, back) {
+export function mountChiffres(el, api, back, prop = null) {
   const { esc, S, toast } = api; css();
   const nav = window.mesaNav?.active() ? window.mesaNav : null;
   nav?.push(back);
@@ -29,6 +30,7 @@ export function mountChiffres(el, api, back) {
     const n = cat => data.items.filter(i => !cat || i.cat === cat).length;
     el.innerHTML = `
       <div class="spread" style="margin-bottom:8px"><button class="btn small" id="ch-back">‹ Géographie</button><span class="tiny muted">${data.items.length} chiffres · mis à jour le ${esc((data.maj || '').split('-').reverse().join('/'))}</span></div>
+      ${prop ? bannerHTML(prop, esc) : ''}
       <div class="ch-cats">${data.cats.map(([k, l]) => `<button class="ch-cat" data-cat="${k}"><b>${esc(l)}</b><span class="small muted">${n(k)} chiffres</span></button>`).join('')}
         <button class="ch-cat" data-cat=""><b>Tous les chiffres</b><span class="small muted">${n()} chiffres</span></button></div>
       <div class="card" style="margin-top:12px"><b>Quiz des ordres de grandeur</b><div class="small muted" style="margin:4px 0 8px">10 chiffres tirés au sort, 4 propositions à chaque fois.</div>
@@ -36,6 +38,11 @@ export function mountChiffres(el, api, back) {
     el.querySelector('#ch-back').onclick = goBack;
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => list(b.dataset.cat));
     el.querySelector('#ch-quiz').onclick = () => quiz('');
+    if (prop) {
+      const p = prop.preset;
+      el.querySelector('#cb-go').onclick = () => quiz(p.cat || '', p.ids, prop.kind);
+      el.querySelector('#cb-no').onclick = () => { prop = null; home(); };
+    }
   }
 
   function list(cat) {
@@ -57,9 +64,14 @@ export function mountChiffres(el, api, back) {
     window.scrollTo({ top: 0 });
   }
 
-  function quiz(cat) {
+  // ids : quiz ciblé (chiffres souvent ratés, jamais vus…) proposé par le coach
+  function quiz(cat, ids, kind) {
     nav?.push(home);
-    const qs = shuffle(data.items.filter(i => (!cat || i.cat === cat) && i.f?.length >= 3)).slice(0, 10);
+    const st = S.geoStats();
+    const pool = data.items.filter(i => (ids ? ids.includes('ch:' + i.id) : !cat || i.cat === cat) && i.f?.length >= 3);
+    // hors séance ciblée : les chiffres ratés ou jamais vus sortent plus souvent
+    const w = i => { const r = st['ch:' + i.id]; return !r ? 2 : 1 + 3 * r.ko / (r.ok + r.ko + 1); };
+    const qs = ids ? shuffle(pool) : pool.map(i => [i, Math.random() * w(i)]).sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 10);
     let k = 0, ok = 0;
     const show = () => {
       const q = qs[k], opts = shuffle([q.v, ...q.f.slice(0, 3)]);
@@ -71,6 +83,7 @@ export function mountChiffres(el, api, back) {
       el.querySelectorAll('.choice').forEach(b => b.onclick = () => {
         if (el.querySelector('#nx').innerHTML) return;
         const good = b.dataset.v === q.v; if (good) ok++;
+        S.geoMark('ch:' + q.id, good);
         el.querySelectorAll('.choice').forEach(x => { if (x.dataset.v === q.v) x.classList.add('ok'); });
         if (!good) b.classList.add('ko');
         el.querySelector('#fb').innerHTML = `<span class="${good ? 'feedback-ok' : 'feedback-ko'}">${good ? 'Exact.' : 'Non : ' + esc(q.v) + '.'}</span> <span class="tiny muted">${esc([q.an, q.src].filter(Boolean).join(' · '))}</span>${q.x ? `<div class="tiny muted">${esc(q.x)}</div>` : ''}`;
@@ -81,13 +94,14 @@ export function mountChiffres(el, api, back) {
     const end = n => {
       if (!n) { home(); return; }
       const pct = Math.round(100 * ok / n);
-      api.save(pct, '%', { mode: 'chiffres', cat, ok, n });
+      api.save(pct, '%', { mode: 'chiffres', cat, ok, n, ...(ids ? { cible: kind || 1 } : {}) });
       el.innerHTML = `<div class="card" style="text-align:center;border-color:var(--ok)"><h3>${ok} / ${n} · ${pct} %</h3>
         <button class="btn primary" id="again">Rejouer</button> <button class="btn" id="menu">Retour aux chiffres</button></div>`;
-      el.querySelector('#again').onclick = () => quiz(cat); el.querySelector('#menu').onclick = home;
+      el.querySelector('#again').onclick = () => quiz(cat, ids, kind); el.querySelector('#menu').onclick = home;
     };
     if (!qs.length) { toast('Pas encore de quiz pour ce thème'); home(); return; }
     show();
   }
+  coachCSS();
   home();
 }

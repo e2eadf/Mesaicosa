@@ -1,6 +1,7 @@
 // Comprendre l'IA : un cours en chapitres (parties → chapitres), avec schémas simples, « À retenir »,
 // quiz et cartes de révision. Contenus publics : ia/index.json (plan) et ia/<id>.json (chapitres).
 // Ce que l'utilisateur en fait (chapitres lus, scores) est enregistré, chiffré, dans l'appareil.
+import { coachFor, pickThree, coachHTML, coachCSS } from '../coach.js';
 const fetchJSON = url => fetch(url, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
 const KEY = id => 'ia:' + id;   // chapitres lus : rangés avec les fiches lues (map paysLu), préfixe « ia: »
 
@@ -47,7 +48,9 @@ export function mount(el, api) {
     const all = index.parties.flatMap(p => p.chapitres);
     const dispo = all.filter(c => c.dispo), lus = all.filter(c => S.getMap('paysLu', KEY(c.id), null));
     let n = 0;
+    coachCSS();
     el.innerHTML = `
+      <div id="ia-coach"></div>
       <p class="small muted" style="margin-top:0">${esc(index.intro || '')}</p>
       <div class="spread small" style="margin-bottom:6px"><span>${lus.length} lu${lus.length > 1 ? 's' : ''} · ${dispo.length} disponible${dispo.length > 1 ? 's' : ''} sur ${all.length} chapitres</span></div>
       <div class="progress" style="margin-bottom:6px"><span style="width:${Math.round(100 * lus.length / all.length)}%;background:var(--ok)"></span></div>
@@ -57,9 +60,14 @@ export function mount(el, api) {
           <span class="st ${l ? 'feedback-ok' : 'muted'}">${l ? '✓ lu' : c.dispo ? 'à lire' : 'bientôt'}</span></button>`;
       }).join('')}`).join('')}`;
     el.querySelectorAll('.ia-ch[data-id]').forEach(b => b.onclick = () => !b.disabled && chapter(b.dataset.id));
+    coachFor('ia', S).then(all => {
+      const box = el.querySelector('#ia-coach'); if (!box) return;
+      const three = pickThree(all); box.innerHTML = coachHTML(three, esc);
+      box.querySelectorAll('[data-coach]').forEach(b => b.onclick = () => { const q = three[b.dataset.coach].preset; chapter(q.chapter, q.quiz); });
+    });
   }
 
-  async function chapter(id) {
+  async function chapter(id, openQuiz = false) {
     const nv = nav(); nv?.push(home);
     const goBack = () => nv ? nv.back() : home();
     el.innerHTML = '<p class="muted">Chargement du chapitre…</p>';
@@ -114,7 +122,9 @@ export function mount(el, api) {
       box.scrollIntoView({ behavior: 'smooth' });
     }
     render();
+    if (openQuiz && c.quiz?.length) quiz();
   }
 
-  home();
+  const P = api.preset?.preset;
+  home().then(() => { if (P?.chapter && index) chapter(P.chapter, P.quiz); });
 }
