@@ -1,6 +1,8 @@
 import { geoNaturalEarth1, geoPath, geoArea, zoom, zoomIdentity, zoomTransform, interpolateZoom, select } from '../../vendor/geo.js';
 import { loadWorld } from '../geodata.js';
-import { mountLibrary, openOverlay, hasFiche } from './fiches.js';
+import { mountLibrary, openOverlay, hasFiche, loadIndex } from './fiches.js';
+import { mountCarto, reliefConfig, focusConfig } from './carto.js';
+import { mountChiffres } from './chiffres.js';
 
 const nf = new Intl.NumberFormat('fr-FR');
 const curName = code => { try { const n = new Intl.DisplayNames(['fr'], { type: 'currency' }).of(code); return n.charAt(0).toUpperCase() + n.slice(1); } catch { return code; } };
@@ -25,10 +27,12 @@ function mainPart(f) {
 }
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const regionLabel = r => r === ALL ? 'Monde' : r;
+const modeLabel = d => d.mode === 'fiche' ? 'Quiz de fiche' : d.mode === 'relief' ? 'Reliefs et eaux' : d.mode === 'chiffres' ? 'Chiffres du monde'
+  : d.mode?.startsWith('focus-') ? 'Focus ' + ({ 'focus-fr': 'France', 'focus-us': 'États-Unis', 'focus-tg': 'Togo' }[d.mode] || '') : (MODES.find(m => m[0] === d.mode) || [, ''])[1];
 
 export function mount(el, api) {
   const { esc, S } = api;
-  const saved = (() => { const h = api.history().filter(s => s.details?.mode !== 'fiche'); return h.length ? h[h.length - 1].details : {}; })();
+  const saved = (() => { const h = api.history().filter(s => MODES.some(m => m[0] === s.details?.mode)); return h.length ? h[h.length - 1].details : {}; })();
   let mode = saved.mode || 'ou';
   let region = REGIONS.includes(saved.region) ? saved.region : (saved.region === 'Monde' ? ALL : 'Europe');
   let count = saved.count ?? 10;
@@ -55,9 +59,7 @@ export function mount(el, api) {
   function intro() {
     const hist = api.history().slice(-6).reverse();
     el.innerHTML = `
-      <div class="card suggest spread" style="margin-bottom:12px;gap:10px"><div><b>📖 Fiches pays</b>
-        <div class="small muted">Histoire, politique, économie, culture… pays par pays, avec quiz et cartes de révision.</div></div>
-        <button class="btn primary" id="fiches">Ouvrir</button></div>
+      <div class="spread" style="margin-bottom:8px"><button class="btn small" id="at-back">‹ Géographie</button><span class="small muted">🗺 Atlas politique</span></div>
       <div class="card">
         <div style="display:grid;gap:14px">
           <div><div class="small muted" style="margin-bottom:6px">Exercice</div>${seg('mode', MODES, mode)}</div>
@@ -73,7 +75,10 @@ export function mount(el, api) {
         <p class="tiny muted" style="margin-bottom:0">Touche un pays pour le sélectionner, puis « Valider » (ou touche-le deux fois de suite). Les pays que tu rates reviennent plus souvent. Pince ou molette pour zoomer, glisse pour te déplacer.</p>
       </div>
       ${hist.length ? `<h2>Dernières séances</h2><table class="hist"><tr><th>Date</th><th>Exercice</th><th>Zone</th><th>Score</th></tr>
-        ${hist.map(s => `<tr><td>${esc(s.date)}</td><td>${esc(s.details.mode === 'fiche' ? 'Quiz de fiche' : (MODES.find(m => m[0] === s.details.mode) || [, ''])[1])}</td><td>${esc(s.details.mode === 'fiche' ? (s.details.pays || '') : regionLabel(s.details.region))}</td><td>${s.details.ok}/${s.details.n} · ${s.score} %</td></tr>`).join('')}</table>` : ''}
+        ${hist.map(s => `<tr><td>${esc(s.date)}</td><td>${esc(modeLabel(s.details))}</td><td>${esc(s.details.mode === 'fiche' ? (s.details.pays || '') : s.details.region ? regionLabel(s.details.region) : (s.details.cat || ''))}</td><td>${s.details.ok}/${s.details.n} · ${s.score} %</td></tr>`).join('')}</table>` : ''}
+      <h2>Focus pays</h2>
+      <div class="card"><div class="small muted" style="margin-bottom:8px">Régions, départements, États et grandes villes.</div>
+        <div class="row" style="gap:8px"><button class="btn" data-focus="FR">France</button><button class="btn" data-focus="US">États-Unis</button><button class="btn" data-focus="TG">Togo</button></div></div>
       <h2>Tes points faibles</h2><div id="weak" class="small muted">—</div>`;
     const info = () => {
       if (!data) return;
@@ -86,11 +91,12 @@ export function mount(el, api) {
     el.querySelector('#reg').onchange = e => { region = e.target.value; info(); };
     el.querySelector('#terr').onchange = e => { terr = e.target.checked; info(); };
     el.querySelector('#go').onclick = start;
-    el.querySelector('#fiches').onclick = () => mountLibrary(el, api, intro);
+    el.querySelector('#at-back').onclick = () => window.mesaNav?.active() ? window.mesaNav.back() : hub();
+    el.querySelectorAll('[data-focus]').forEach(b => b.onclick = () => mountCarto(el, api, focusConfig(b.dataset.focus), intro));
     loadData().then(d => {
       data = d; info();
       const st = S.geoStats();
-      const weak = Object.entries(st).filter(([, r]) => r.ko > 0).sort((a, b) => (b[1].ko - b[1].ok) - (a[1].ko - a[1].ok)).slice(0, 10);
+      const weak = Object.entries(st).filter(([id, r]) => r.ko > 0 && !id.includes(':')).sort((a, b) => (b[1].ko - b[1].ok) - (a[1].ko - a[1].ok)).slice(0, 10);
       const w = el.querySelector('#weak');
       if (w) w.innerHTML = weak.length ? weak.map(([id, r]) => `${esc(d.info[id]?.n || id)} <span class="tiny">(${r.ok}✓ ${r.ko}✗)</span>`).join(' · ') : 'Pas encore de données.';
     }).catch(() => { const w = el.querySelector('#weak'); if (w) w.textContent = 'Carte indisponible.'; });
@@ -102,7 +108,9 @@ export function mount(el, api) {
       && (mode !== 'drap' || (f.info.i2 && data.flags[f.info.i2])));
   }
 
+  let inEx = false;   // touche retour pendant une séance : retour au menu de l'atlas
   async function start() {
+    if (!inEx && window.mesaNav?.active()) { window.mesaNav.push(() => { inEx = false; intro(); }); inEx = true; }
     data = await loadData();
     const pool = poolFor();
     queue = weightedPick(pool, count || pool.length); idx = 0; ok = 0;
@@ -401,6 +409,29 @@ export function mount(el, api) {
     el.querySelector('#menu').onclick = intro;
   }
 
-  intro();
+  // Accueil de la Géographie : quatre espaces
+  async function hub() {
+    const st = api.history();
+    const last = k => { const h = st.filter(k).slice(-1)[0]; return h ? `Dernière séance : ${h.score} % le ${h.date.split('-').reverse().slice(0, 2).join('/')}` : ''; };
+    el.innerHTML = `
+      <div class="geo-hub">
+        <button class="geo-tile" data-go="fiches"><span class="ico">📖</span><b>Fiches pays</b><span class="small muted">Identité, histoire, politique, économie, culture… pays par pays</span><span class="tiny muted" id="hub-fiches"></span></button>
+        <button class="geo-tile" data-go="atlas"><span class="ico">🗺</span><b>Atlas politique</b><span class="small muted">Pays, capitales, drapeaux · focus France, États-Unis, Togo</span><span class="tiny muted">${last(s => MODES.some(m => m[0] === s.details?.mode) || s.details?.mode?.startsWith('focus-'))}</span></button>
+        <button class="geo-tile" data-go="reliefs"><span class="ico">⛰</span><b>Reliefs et étendues d'eau</b><span class="small muted">Océans, mers, fleuves, lacs, montagnes, déserts, fosses océaniques</span><span class="tiny muted">${last(s => s.details?.mode === 'relief')}</span></button>
+        <button class="geo-tile" data-go="chiffres"><span class="ico">📊</span><b>Chiffres du monde</b><span class="small muted">Population, économie, climat, géographie : les ordres de grandeur</span><span class="tiny muted">${last(s => s.details?.mode === 'chiffres')}</span></button>
+      </div>`;
+    if (!document.getElementById('geo-hub-css')) document.head.insertAdjacentHTML('beforeend', `<style id="geo-hub-css">
+      .geo-hub{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+      .geo-tile{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--card);font:inherit;color:inherit;cursor:pointer;min-height:150px}
+      .geo-tile:hover{border-color:var(--accent)}.geo-tile .ico{font-size:30px;line-height:1;margin-bottom:6px}.geo-tile b{font-size:17px}</style>`);
+    const go = { fiches: () => mountLibrary(el, api, hub), atlas: () => { window.mesaNav?.push(hub); intro(); }, reliefs: () => mountCarto(el, api, reliefConfig, hub), chiffres: () => mountChiffres(el, api, hub) };
+    el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go[b.dataset.go]());
+    loadIndex().then(ix => {
+      const all = Object.keys(ix.pays || {}), lus = all.filter(c => S.getMap('paysLu', c, null)).length;
+      const e = el.querySelector('#hub-fiches'); if (e) e.textContent = `${lus} lue${lus > 1 ? 's' : ''} · ${all.length} disponible${all.length > 1 ? 's' : ''}`;
+    });
+  }
+
+  hub();
   return () => { timeouts.forEach(clearTimeout); cancelAnimationFrame(anim); try { speechSynthesis.cancel(); } catch { } };
 }

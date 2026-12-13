@@ -71,7 +71,7 @@ export function mountLibrary(el, api, back) {
       .map(f => ({ f, code: f.info.i2.toUpperCase() })).sort((a, b) => a.f.info.n.localeCompare(b.f.info.n, 'fr'));
     const nLu = all.filter(x => dispo[x.code] && lu(S, x.code)).length, nDispo = all.filter(x => dispo[x.code]).length;
     el.innerHTML = `
-      <div class="spread" style="margin-bottom:8px"><button class="btn small" id="fp-back">‹ Exercices</button>
+      <div class="spread" style="margin-bottom:8px"><button class="btn small" id="fp-back">‹ Géographie</button>
         <span class="small muted">${nLu} lue${nLu > 1 ? 's' : ''} · ${nDispo} disponible${nDispo > 1 ? 's' : ''} sur ${all.length}</span></div>
       <div class="progress" style="margin-bottom:10px"><span style="width:${Math.round(100 * nLu / all.length)}%;background:var(--ok)"></span></div>
       <div class="map-wrap" id="fp-mw"><svg id="fp-map" role="img" aria-label="Carte des fiches pays"></svg>
@@ -115,7 +115,7 @@ export function mountLibrary(el, api, back) {
     el.querySelector('#zr').onclick = () => sel.call(zm.transform, zoomIdentity);
   }
   const open = code => showFiche(el, code, api, () => { draw(); });
-  draw().catch(() => { el.innerHTML = '<p class="muted">Fiches indisponibles (pas de réseau ?). Réessaie plus tard.</p><button class="btn" id="fp-back">‹ Exercices</button>'; el.querySelector('#fp-back').onclick = goBack; });
+  draw().catch(() => { el.innerHTML = '<p class="muted">Fiches indisponibles (pas de réseau ?). Réessaie plus tard.</p><button class="btn" id="fp-back">‹ Géographie</button>'; el.querySelector('#fp-back').onclick = goBack; });
 }
 
 // ---------------------------------------------------------------- une fiche
