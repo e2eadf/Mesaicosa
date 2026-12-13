@@ -3,6 +3,7 @@
 // « Qu'est-ce que c'est ? » et exploration libre.
 import { geoNaturalEarth1, geoPath, geoArea, zoom, zoomIdentity, zoomTransform, select } from '../../vendor/geo.js';
 import { loadWorld } from '../geodata.js';
+import { bannerHTML, coachCSS } from '../coach.js';
 
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const nf = new Intl.NumberFormat('fr-FR');
@@ -40,6 +41,9 @@ async function loadReliefs() {
   reliefCache = { items, world, planar: false };
   return reliefCache;
 }
+
+export const catalogReliefs = async () => (await loadReliefs()).items;
+export const catalogFocus = async code => (await loadFocus(code)).items;
 
 export const FOCUS = {
   FR: { nom: 'France', file: 'data/focus-fr.json', cats: [['regions', 'Régions'], ['departements', 'Départements'], ['villes', 'Villes principales']], note: 'France métropolitaine (13 régions, 96 départements).' },
@@ -79,13 +83,18 @@ export function mountCarto(el, api, cfg, back) {
   const saved = (api.history().filter(s => s.details?.mode === cfg.key).slice(-1)[0] || {}).details || {};
   let cat = cfg.cats.some(c => c[0] === saved.cat) ? saved.cat : cfg.cats[0][0];
   let mode = saved.jeu || 'ou', count = saved.count ?? 10;
+  // séance proposée par le coach (points faibles, à consolider, à découvrir)
+  let prop = cfg.preset || null, targetIds = null;
+  if (prop) { const p = prop.preset; if (p.cat && cfg.cats.some(c => c[0] === p.cat)) cat = p.cat; if (p.jeu) mode = p.jeu; if (p.count != null) count = p.count; }
   let data, svgSel, gSel, zm, path, VW = 960, VH = 520, items, queue, idx, ok, answered, selected, lastTap;
 
   const seg = (name, list, cur) => `<div class="seg" role="group" aria-label="${name}" style="flex-wrap:wrap">${list.map(([k, l]) => `<button data-${name}="${k}" aria-pressed="${k === cur}">${l}</button>`).join('')}</div>`;
 
   function menu() {
+    coachCSS();
     el.innerHTML = `
       <div class="spread" style="margin-bottom:8px"><button class="btn small" id="cx-back">‹ Géographie</button><span class="small muted">${esc(cfg.title)}</span></div>
+      ${prop ? bannerHTML(prop, esc) : ''}
       <div class="card"><div style="display:grid;gap:14px">
         <div><div class="small muted" style="margin-bottom:6px">Catégorie</div>${seg('cat', cfg.cats, cat)}</div>
         <div><div class="small muted" style="margin-bottom:6px">Exercice</div>${seg('jeu', [['ou', 'Où est… ?'], ['nom', "Qu'est-ce que c'est ?"], ['explore', 'Explorer la carte']], mode)}</div>
@@ -97,7 +106,11 @@ export function mountCarto(el, api, cfg, back) {
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; el.querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
     el.querySelectorAll('[data-jeu]').forEach(b => b.onclick = () => { mode = b.dataset.jeu; el.querySelectorAll('[data-jeu]').forEach(x => x.setAttribute('aria-pressed', x === b)); el.querySelector('#cnt-box').hidden = mode === 'explore'; });
     el.querySelectorAll('[data-count]').forEach(b => b.onclick = () => { count = Number(b.dataset.count); el.querySelectorAll('[data-count]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
-    el.querySelector('#cx-go').onclick = start;
+    el.querySelector('#cx-go').onclick = () => { targetIds = null; start(); };
+    if (prop) {
+      el.querySelector('#cb-go').onclick = () => { targetIds = prop.preset.ids || null; start(); };
+      el.querySelector('#cb-no').onclick = () => { prop = null; menu(); };
+    }
     const h = api.history().filter(s => s.details?.mode === cfg.key).slice(-5).reverse();
     if (h.length) el.querySelector('#cx-hist').innerHTML = `<table class="hist"><tr><th>Date</th><th>Catégorie</th><th>Score</th></tr>${h.map(s => `<tr><td>${esc(s.date)}</td><td>${esc((cfg.cats.find(c => c[0] === s.details.cat) || [, ''])[1])}</td><td>${s.details.ok}/${s.details.n} · ${s.score} %</td></tr>`).join('')}</table>`;
   }
@@ -120,7 +133,8 @@ export function mountCarto(el, api, cfg, back) {
     el.innerHTML = '<p class="muted">Chargement de la carte…</p>';
     try { data = await cfg.load(); } catch { el.innerHTML = '<p class="muted">Carte indisponible (pas de réseau ?).</p>'; return; }
     items = data.items.filter(i => cat === 'tout' || i.t === cat);
-    queue = mode === 'explore' ? [] : weighted(items, count || items.length); idx = 0; ok = 0;
+    const target = targetIds ? shuffle(items.filter(i => targetIds.includes(i.id))) : [];
+    queue = mode === 'explore' ? [] : target.length ? target : weighted(items, count || items.length); idx = 0; ok = 0;
     el.innerHTML = `
       <div class="spread small" style="margin-bottom:6px">${mode === 'explore' ? `<span>${esc((cfg.cats.find(c => c[0] === cat) || [, ''])[1])} · touche un élément</span>` : `<span>Question <b id="qn">1</b> / ${queue.length}</span><span><b id="okn">0</b> juste(s)</span>`}
         <button class="btn small ghost" id="stop">${mode === 'explore' ? 'Fermer' : 'Arrêter'}</button></div>
@@ -254,7 +268,7 @@ export function mountCarto(el, api, cfg, back) {
     const n = Math.min(queue.length, idx + (answered ? 1 : 0));
     if (!n) { menu(); return; }
     const pct = Math.round(100 * ok / n);
-    api.save(pct, '%', { mode: cfg.key, cat, jeu: mode, ok, n, count });
+    api.save(pct, '%', { mode: cfg.key, cat, jeu: mode, ok, n, count, ...(targetIds ? { cible: prop?.kind || 1 } : {}) });
     el.innerHTML = `<div class="card" style="text-align:center;border-color:var(--ok)"><h3>${ok} / ${n} · ${pct} %</h3>
       <p class="small muted">${pct === 100 ? 'Sans faute.' : 'Les éléments manqués reviendront plus souvent.'}</p>
       <button class="btn primary" id="again">Rejouer</button> <button class="btn" id="menu">Changer d'exercice</button></div>`;
