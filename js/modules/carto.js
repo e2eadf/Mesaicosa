@@ -74,7 +74,7 @@ async function loadFocus(code) {
 }
 
 // Taille des points (villes, sommets) en pixels d'écran : plus petits sur téléphone
-const PT = window.matchMedia?.('(max-width: 600px)').matches ? 3.5 : 5;
+const PT = window.matchMedia?.('(max-width: 600px)').matches ? 2.5 : 4;
 // Hauteur de la carte : elle tient dans l'écran, avec la question au-dessus et les boutons en dessous
 // (une carte haute comme le Togo ne déborde plus : plus besoin de faire défiler la page)
 function fit(svg, wrapW, reserve = 130) {
@@ -318,6 +318,7 @@ function css() {
     .map-wrap .good{fill:var(--ok) !important;stroke:var(--ok) !important}
     .map-wrap .bad{fill:var(--ko, #c0392b) !important;stroke:var(--ko, #c0392b) !important}
     .map-wrap .target{fill:#f39c12 !important;stroke:#d35400 !important;stroke-width:2.5 !important}
+    .map-wrap circle.target,.map-wrap circle.good,.map-wrap circle.bad,.map-wrap circle.sel{stroke-width:1px !important}
     .map-wrap .cx-l.good{stroke:var(--ok) !important}.map-wrap .cx-l.bad{stroke:var(--ko,#c0392b) !important}.map-wrap .cx-l.target{stroke:#e67e22 !important}
   </style>`);
 }
