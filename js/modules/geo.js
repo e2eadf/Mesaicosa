@@ -169,7 +169,7 @@ export function mount(el, api) {
     if (mode === 'ou') {
       const small = pool.filter(f => (f.info.a || 1e9) < 15000).sort((a, b) => (b.info.a || 0) - (a.info.a || 0));
       gSel.selectAll('circle.mini').data(small).enter().append('circle')
-        .attr('class', 'land mini').attr('data-id', d => d.id).attr('data-r', 4)
+        .attr('class', 'land mini').attr('data-id', d => d.id).attr('data-r', window.innerWidth < 600 ? 2.5 : 4)
         .attr('cx', d => path.centroid(mainPart(d))[0]).attr('cy', d => path.centroid(mainPart(d))[1])
         .attr('r', 6).attr('vector-effect', 'non-scaling-stroke').style('fill-opacity', .55)
         .on('click', (ev, d) => onMapClick(d));
@@ -214,7 +214,7 @@ export function mount(el, api) {
 
   // rayon des points en pixels d'écran, quel que soit le zoom et la taille de la carte (data-r = pixels)
   const px = () => VW / (svgSel.node().getBoundingClientRect().width || VW);
-  function sizeCircles(k = zoomTransform(svgSel.node()).k) { const f = px() / k; gSel.selectAll('circle').attr('r', function () { const r = (this.dataset.r || 6) * f; return this.dataset.half ? Math.max(Math.min(r, +this.dataset.half), 4 * f) : r; }); }
+  function sizeCircles(k = zoomTransform(svgSel.node()).k) { const f = px() / k; gSel.selectAll('circle').attr('r', function () { const r = (this.dataset.r || 6) * f; return this.dataset.half ? Math.max(Math.min(r, +this.dataset.half), 2.5 * f) : r; }); }
   const marks = sel => gSel.selectAll(sel);
   function setClass(id, cls, on = true) { marks(`[data-id="${CSS.escape(id)}"]`).classed(cls, on); }
   function clearMarks() { marks('.good,.bad,.target,.sel').classed('good', false).classed('bad', false).classed('target', false).classed('sel', false); }
