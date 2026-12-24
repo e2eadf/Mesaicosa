@@ -4,6 +4,7 @@ import { mountEditor } from './editor.js';
 import { APP_VERSION } from './version.js';
 import { viewStats } from './stats.js';
 import { COACHED, coachFor, pickOne, launch, coachCSS, KINDS } from './coach.js';
+import * as Session from './session.js';
 
 export { APP_VERSION };
 const view = document.getElementById('view');
@@ -312,7 +313,7 @@ function viewGym() {
 async function viewExercise(id) {
   const m = MODULES[id];
   if (!m || !m.ready) { location.hash = '#gymnase'; return; }
-  render(`<div class="ex"><div class="ex-head"><a class="btn" href="#gymnase" aria-label="Retour au Gymnase">‹</a><h1>${m.icon} ${esc(m.name)}</h1></div><div id="ex-body"><p class="muted">Chargement…</p></div></div>`);
+  render(`<div class="ex"><div class="ex-head"><a class="btn" href="#gymnase" aria-label="Retour">‹</a><h1>${m.icon} ${esc(m.name)}</h1></div><div id="ex-body"><p class="muted">Chargement…</p></div></div>`);
   const body = document.getElementById('ex-body');
   let mod;
   try { mod = await import(`./modules/${id}.js`); }
@@ -599,7 +600,7 @@ function viewData() {
     if (fm.np.value !== fm.np2.value) { out.innerHTML = '<span class="feedback-ko">Les deux nouveaux mots de passe ne correspondent pas.</span>'; return; }
     if (!fm.nu.value.trim()) { out.innerHTML = '<span class="feedback-ko">Indique un identifiant.</span>'; return; }
     out.innerHTML = '<span class="muted">Chiffrement…</span>';
-    try { await S.changeCredentials(fm.op.value, fm.nu.value.trim(), fm.np.value); out.innerHTML = '<span class="feedback-ok">Accès modifié. Pense à faire de même sur ton autre appareil.</span>'; fm.reset(); fm.nu.value = S.currentUser(); }
+    try { await S.changeCredentials(fm.op.value, fm.nu.value.trim(), fm.np.value); await Session.remember(fm.nu.value.trim(), fm.np.value); out.innerHTML = '<span class="feedback-ok">Accès modifié. Pense à faire de même sur ton autre appareil.</span>'; fm.reset(); fm.nu.value = S.currentUser(); }
     catch (err) { out.innerHTML = `<span class="feedback-ko">${esc(err.message)}</span>`; }
   };
   document.getElementById('reset').onclick = () => {
@@ -613,6 +614,8 @@ function viewData() {
 // ---------------------------------------------------------------- Routeur
 function route() {
   const [name, arg, arg2] = (location.hash.slice(1) || 'jour').split('/');
+  // page d'où l'on entre dans une activité : la flèche ‹ et la touche retour y ramènent
+  if (name === 'ex') { if (lastRoute && !lastRoute.startsWith('#ex/')) window.mesaPrevRoute = lastRoute; else if (!lastRoute) window.mesaPrevRoute = null; }
   document.querySelectorAll('.tabbar a').forEach(a => a.classList.toggle('active',
     a.dataset.tab === name || ((name === 'ex' || name === 'stats') && a.dataset.tab === 'gymnase') || (name === 'modele' && a.dataset.tab === 'semaine')));
   if (name === 'jour') viewDay(arg || today(), arg2);
@@ -625,7 +628,9 @@ function route() {
   else if (name === 'donnees') viewData();
   else viewDay(today());
 }
-window.addEventListener('hashchange', () => { if (S.isUnlocked()) route(); });
+// pendant la confirmation « Quitter la séance ? », l'activité reste affichée
+window.addEventListener('hashchange', () => { if (S.isUnlocked() && !window.mesaNav?.holding()) route(); });
+window.addEventListener('mesa-reroute', () => { if (S.isUnlocked()) route(); });
 
 // ---------------------------------------------------------------- Thème
 const THEMES = [['auto', '◐', 'Automatique (comme le système)'], ['light', '☀', 'Clair'], ['dark', '☾', 'Sombre']];
@@ -649,16 +654,16 @@ document.getElementById('theme-btn').onclick = () => {
 applyTheme(getTheme());
 
 // ---------------------------------------------------------------- Verrou
-async function lockApp() { await S.flush(); location.reload(); }
+async function lockApp() { await S.flush(); await Session.forget(); location.reload(); }
 
 function startIdleLock() {
   const IDLE = 15 * 60 * 1000, HIDDEN = 10 * 60 * 1000;
   let last = Date.now(), hiddenAt = 0;
-  const bump = () => { last = Date.now(); };
+  const bump = () => { last = Date.now(); Session.touch(); };
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev => window.addEventListener(ev, bump, { passive: true }));
   setInterval(() => { if (Date.now() - last > IDLE) lockApp(); }, 30000);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { hiddenAt = Date.now(); S.flush(); }
+    if (document.hidden) { hiddenAt = Date.now(); Session.touch(true); S.flush(); }
     else if (hiddenAt && Date.now() - hiddenAt > HIDDEN) lockApp();
   });
   document.getElementById('topbar-extra').innerHTML = '<button class="btn small ghost" id="lock-top" aria-label="Verrouiller l\'app">🔒</button>';
@@ -713,6 +718,7 @@ function gate() {
       const btn = fm.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = status === 'setup' ? 'Chiffrement…' : 'Ouverture…';
       try {
         if (status === 'setup') await S.setup(u, p); else await S.unlock(u, p);
+        await Session.remember(u, p);
         document.body.classList.remove('locked');
         startIdleLock(); route(); exportReminder();
       } catch (ex) {
@@ -724,10 +730,20 @@ function gate() {
     document.getElementById('wipe')?.addEventListener('click', () => {
       document.getElementById('wipe-c').innerHTML = `<p class="feedback-ko">Toutes les données de cet appareil seront effacées définitivement.</p>
         <button class="btn small" type="button" id="wipe-yes" style="border-color:var(--ko);color:var(--ko)">Oui, tout effacer</button>`;
-      document.getElementById('wipe-yes').onclick = () => { S.wipeDevice(); location.reload(); };
+      document.getElementById('wipe-yes').onclick = async () => { S.wipeDevice(); await Session.forget(); location.reload(); };
     });
   };
-  draw();
+  // page rechargée : on reprend la session de cet onglet sans redemander le mot de passe
+  if (status === 'locked') {
+    view.innerHTML = '<div class="card lockcard" style="text-align:center"><p class="muted">Ouverture…</p></div>';
+    Session.recall().then(async c => {
+      if (!c) { draw(); return; }
+      try { await S.unlock(c.user, c.pass); await Session.remember(c.user, c.pass); }
+      catch { await Session.forget(); draw(); return; }
+      document.body.classList.remove('locked');
+      startIdleLock(); route();
+    });
+  } else draw();
 }
 const canShareFiles = () => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.json', { type: 'application/json' })] })); } catch { return false; } };
 const isCryptoOK = () => !!(globalThis.crypto && crypto.subtle) && window.isSecureContext;
