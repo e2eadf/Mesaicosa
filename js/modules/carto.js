@@ -73,6 +73,18 @@ async function loadFocus(code) {
   return focusCache[code];
 }
 
+// Taille des points (villes, sommets) en pixels d'écran : plus petits sur téléphone
+const PT = window.matchMedia?.('(max-width: 600px)').matches ? 3.5 : 5;
+// Hauteur de la carte : elle tient dans l'écran, avec la question au-dessus et les boutons en dessous
+// (une carte haute comme le Togo ne déborde plus : plus besoin de faire défiler la page)
+function fit(svg, wrapW, reserve = 130) {
+  const [, , w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
+  const tab = window.innerWidth < 900 ? 64 : 0;
+  const avail = window.innerHeight - svg.getBoundingClientRect().top - tab - reserve;
+  const H = Math.max(240, Math.min(avail, wrapW * h / w));
+  svg.style.height = H + 'px';
+}
+
 // ---------------------------------------------------------------- écran d'un jeu
 // cfg : { key, title, sub, cats, load, base }
 export function mountCarto(el, api, cfg, back) {
@@ -145,6 +157,7 @@ export function mountCarto(el, api, cfg, back) {
       <div id="fb" class="small" style="text-align:center;min-height:22px;margin-top:8px"></div>
       <div id="nx" style="text-align:center"></div>`;
     el.querySelector('#stop').onclick = () => (mode === 'explore' || !(idx > 0 || answered) ? menu() : end());
+    window.scrollTo(0, 0);
     draw();
     if (mode === 'explore') el.querySelector('#qb').textContent = 'Explorer : touche un élément pour voir son nom';
     else ask();
@@ -159,9 +172,11 @@ export function mountCarto(el, api, cfg, back) {
       path = geoPath(geoNaturalEarth1().fitExtent([[8, 8], [VW - 8, VH - 8]], { type: 'Sphere' }));
     }
     svg.setAttribute('viewBox', `0 0 ${VW} ${VH}`);
+    fit(svg, wrapW, mode === 'nom' ? 200 : mode === 'explore' ? 70 : 130);
     svgSel = select(svg); gSel = svgSel.append('g');
     const g = gSel.node();
     const add = (d, cls, parent = g) => { const e = document.createElementNS(ns, 'path'); e.setAttribute('d', d || ''); e.setAttribute('class', cls); parent.appendChild(e); return e; };
+    const pts = [];
     if (!data.planar) {
       add(path({ type: 'Sphere' }), 'sea');
       // eaux (sous les terres) puis terres, puis les autres éléments
@@ -179,8 +194,9 @@ export function mountCarto(el, api, cfg, back) {
       let e;
       if (it.kind === 'p') {
         const [x, y] = data.planar ? it.geo.coordinates : path.centroid(it.geo);
-        e = document.createElementNS(ns, 'circle'); e.setAttribute('cx', x); e.setAttribute('cy', y); e.setAttribute('class', cls); e.dataset.r = 6; g.appendChild(e);
-        const hit = document.createElementNS(ns, 'circle'); hit.setAttribute('cx', x); hit.setAttribute('cy', y); hit.setAttribute('class', 'cx-hit'); hit.dataset.r = 15; g.appendChild(hit);
+        e = document.createElementNS(ns, 'circle'); e.setAttribute('cx', x); e.setAttribute('cy', y); e.setAttribute('class', cls); e.dataset.r = PT; g.appendChild(e);
+        const hit = document.createElementNS(ns, 'circle'); hit.setAttribute('cx', x); hit.setAttribute('cy', y); hit.setAttribute('class', 'cx-hit'); hit.dataset.r = 14; g.appendChild(hit);
+        pts.push([x, y, hit]);
         hit.addEventListener('click', ev => { ev.stopPropagation(); tap(it); });
       } else {
         e = add(path(it.geo), cls);
@@ -188,6 +204,11 @@ export function mountCarto(el, api, cfg, back) {
       }
       e.dataset.id = it.id; it.el = e;
       e.addEventListener('click', ev => { ev.stopPropagation(); tap(it); });
+    }
+    // villes très proches (Lomé et ses voisines…) : la zone de toucher s'arrête à mi-chemin de la voisine
+    for (const [x, y, hit] of pts) {
+      let m = Infinity; for (const [a, b] of pts) { const r = Math.hypot(a - x, b - y); if (r > 1e-6 && r < m) m = r; }
+      if (m < Infinity) hit.dataset.half = m / 2;
     }
     zm = zoom().scaleExtent([1, data.planar ? 30 : 200]).translateExtent([[-200, -200], [VW + 200, VH + 200]])
       .on('zoom', ev => { gSel.attr('transform', ev.transform); size(ev.transform.k); });
@@ -199,7 +220,7 @@ export function mountCarto(el, api, cfg, back) {
   }
   function size(k = zoomTransform(svgSel.node()).k) {
     const f = VW / (svgSel.node().getBoundingClientRect().width || VW) / k;
-    gSel.selectAll('circle').attr('r', function () { return (this.dataset.r || 6) * f; });
+    gSel.selectAll('circle').attr('r', function () { const r = (this.dataset.r || PT) * f; return this.dataset.half ? Math.max(Math.min(r, +this.dataset.half), PT * f) : r; });
   }
   // cadre l'élément au centre de la carte (petit élément : zoom plus fort)
   function zoomTo(it) {
