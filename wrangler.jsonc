@@ -1,0 +1,8 @@
+// Publication sur Cloudflare Workers (site statique, protégé par Cloudflare Access).
+{
+  "name": "mesaicosa",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "."
+  }
+}

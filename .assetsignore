@@ -1,0 +1,7 @@
+# Fichiers du dépôt qui ne sont pas publiés sur le site
+.git
+.github
+wrangler.jsonc
+.assetsignore
+README.md
+node_modules
