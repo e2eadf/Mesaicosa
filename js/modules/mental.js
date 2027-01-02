@@ -98,15 +98,31 @@ export function mount(el, api) {
   function end() {
     clearInterval(timer); running = false;
     const total = ok + ko, acc = total ? ok / total : 0;
+    // bon score : on propose de monter (sans l'imposer) ; score trop faible : on redescend automatiquement
+    const canUp = ok >= 18 && acc >= 0.9 && level < 6;
     let next = level;
-    if (ok >= 18 && acc >= 0.9) next = Math.min(6, level + 1);
-    else if (ok < 8) next = Math.max(1, level - 1);
+    if (!canUp && ok < 8) next = Math.max(1, level - 1);
     api.save(pts, 'points', { ok, ko, level, next });
+    const saved = api.history().slice(-1)[0];
+    const setNext = n => { if (saved) api.S.upsert('sessions', { ...saved, details: { ...saved.details, next: n } }); };
     el.innerHTML = `<div class="card" style="text-align:center;border-color:var(--ok)">
       <h3>${ok} calcul${ok > 1 ? 's' : ''} juste${ok > 1 ? 's' : ''} · ${pts} points</h3>
-      <p class="small muted">${ko} erreur(s) ou passé(s). ${next > level ? `Bravo, prochaine séance au niveau ${next}.` : next < level ? `Prochaine séance au niveau ${next} pour consolider.` : `Tu restes au niveau ${level}.`}</p>
-      <button class="btn primary" id="again">Rejouer</button> <a class="btn" href="#gymnase">Retour</a></div>`;
+      <p class="small muted">${ko} erreur(s) ou passé(s). ${canUp ? `Très bon score au niveau ${level} : tu peux passer au niveau ${level + 1}, ou rester au niveau ${level} pour consolider.` : next < level ? `Prochaine séance au niveau ${next} pour consolider.` : `Tu restes au niveau ${level}.`}</p>
+      ${canUp ? `<div class="row" style="justify-content:center;gap:8px;margin-bottom:10px" id="lvl-choice">
+        <button class="btn primary" id="up">Passer au niveau ${level + 1}</button><button class="btn" id="stay">Rester au niveau ${level}</button></div>
+        <p class="tiny muted" id="lvl-msg" style="margin-top:0">Sans choix, tu restes au niveau ${level}.</p>` : ''}
+      <button class="btn ${canUp ? '' : 'primary'}" id="again">Rejouer</button> <a class="btn" href="#gymnase">Retour</a></div>`;
     el.querySelector('#again').onclick = intro;
+    if (canUp) {
+      const pick = n => {
+        setNext(n);
+        el.querySelector('#lvl-choice').innerHTML = '';
+        el.querySelector('#lvl-msg').textContent = n > level ? `Prochaine séance au niveau ${n}.` : `Tu restes au niveau ${level}.`;
+        el.querySelector('#again').classList.add('primary');
+      };
+      el.querySelector('#up').onclick = () => pick(level + 1);
+      el.querySelector('#stay').onclick = () => pick(level);
+    }
   }
 
   intro();
