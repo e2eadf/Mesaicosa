@@ -46,7 +46,7 @@ export const catalogReliefs = async () => (await loadReliefs()).items;
 export const catalogFocus = async code => (await loadFocus(code)).items;
 
 export const FOCUS = {
-  FR: { nom: 'France', file: 'data/focus-fr.json', cats: [['regions', 'Régions'], ['departements', 'Départements'], ['villes', 'Villes principales']], note: 'France métropolitaine (13 régions, 96 départements).' },
+  FR: { nom: 'France', file: 'data/focus-fr.json', cats: [['regions', 'Régions'], ['departements', 'Départements'], ['numeros', 'Numéros des départements'], ['villes', 'Villes principales']], note: 'France métropolitaine (13 régions, 96 départements). Les points dans les départements indiquent leur chef-lieu (préfecture).' },
   US: { nom: 'États-Unis', file: 'data/focus-us.json', cats: [['etats', 'États'], ['villes', 'Villes principales']], note: '50 États et le district de Columbia (Alaska et Hawaï en encart).' },
   TG: { nom: 'Togo', file: 'data/focus-tg.json', cats: [['regions', 'Régions'], ['villes', 'Villes principales']], note: '5 régions et les principales villes.' },
 };
@@ -56,10 +56,21 @@ async function loadFocus(code) {
   const d = await fetchJSON(FOCUS[code].file);
   const items = [];
   const poly = a => ({ type: 'MultiPolygon', coordinates: a.map(c => [closeRing(dec(c, 1))]) });
+  // chefs-lieux des départements (France) : [numéro, nom, x, y]
+  const pref = Object.fromEntries((d.prefs || []).map(p => [p[0], p]));
+  const numOf = n => (n.match(/\(([0-9AB]{2})\)$/) || [])[1];
   for (const [layer, feats] of Object.entries(d.layers)) {
     for (const f of feats) {
       const [n, reg] = f.n.split('|');
-      items.push({ id: `${code}:${layer}:${n}`, n, t: layer, kind: 'a', geo: poly(f.a), info: reg ? `Région : ${reg}` : '', reg });
+      const num = numOf(n), cl = num && pref[num]?.[1];
+      const info = [cl ? `Chef-lieu : ${cl}` : '', reg ? `Région : ${reg}` : ''].filter(Boolean).join(' · ');
+      items.push({ id: `${code}:${layer}:${n}`, n, t: layer, kind: 'a', geo: poly(f.a), info, reg, num });
+      // exercice des numéros : le même département, désigné par son numéro
+      if (layer === 'departements' && num) {
+        const nom = n.replace(/ \([0-9AB]{2}\)$/, '');
+        items.push({ id: `${code}:numeros:${num}`, n: num, num, t: 'numeros', kind: 'a', geo: poly(f.a), label: `${num} – ${nom}`,
+          q: `le département n° ${num}`, info: [nom, cl ? `Chef-lieu : ${cl}` : '', reg ? `Région : ${reg}` : ''].filter(Boolean).join(' · ') });
+      }
     }
   }
   // France : régions reconstituées à partir de leurs départements
@@ -68,13 +79,15 @@ async function loadFocus(code) {
     for (const it of items.filter(i => i.t === 'departements')) (byReg[it.reg] ||= []).push(...it.geo.coordinates);
     for (const [r, coords] of Object.entries(byReg)) items.push({ id: `FR:regions:${r}`, n: r, t: 'regions', kind: 'a', geo: { type: 'MultiPolygon', coordinates: coords }, info: '' });
   }
-  for (const [n, x, y, reg] of d.villes) items.push({ id: `${code}:villes:${n}`, n, t: 'villes', kind: 'p', geo: { type: 'Point', coordinates: [x, y] }, info: reg ? `${code === 'US' ? 'État' : 'Région'} : ${reg}` : '' });
-  focusCache[code] = { items, planar: true, W: d.W, H: d.H };
+  for (const [n, x, y, reg, dep] of d.villes) items.push({ id: `${code}:villes:${n}`, n, t: 'villes', kind: 'p', geo: { type: 'Point', coordinates: [x, y] },
+    info: [dep ? `Département : ${dep}` : '', reg ? `${code === 'US' ? 'État' : 'Région'} : ${reg}` : ''].filter(Boolean).join(' · ') });
+  focusCache[code] = { items, planar: true, W: d.W, H: d.H, prefs: d.prefs || [] };
   return focusCache[code];
 }
 
 // Taille des points (villes, sommets) en pixels d'écran : plus petits sur téléphone
 const PT = window.matchMedia?.('(max-width: 600px)').matches ? 2.5 : 4;
+const PREF = window.matchMedia?.('(max-width: 600px)').matches ? 1.5 : 2;
 // Hauteur de la carte : elle tient dans l'écran, avec la question au-dessus et les boutons en dessous
 // (une carte haute comme le Togo ne déborde plus : plus besoin de faire défiler la page)
 function fit(svg, wrapW, reserve = 130) {
@@ -188,6 +201,11 @@ export function mountCarto(el, api, cfg, back) {
       const base = data.items.filter(i => i.kind === 'a' && i.t === (data.items.some(x => x.t === 'departements') && cat !== 'regions' ? 'departements' : data.items.find(x => x.kind === 'a').t));
       if (cat === 'villes') for (const b of base) add(path(b.geo), 'land off cx-base');
       for (const it of items) shape(it);
+      // chefs-lieux (préfectures) : petits points, qui ne gênent pas le toucher
+      if (['departements', 'numeros'].includes(cat)) for (const [num, nom, x, y] of data.prefs || []) {
+        const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('class', 'cx-pref'); c.dataset.r = PREF; c.dataset.num = num;
+        const t = document.createElementNS(ns, 'title'); t.textContent = nom; c.appendChild(t); g.appendChild(c);
+      }
     }
     function shape(it) {
       const cls = { a: 'cx-a', l: 'cx-l', p: 'cx-p' }[it.kind] + ' cx-' + it.t;
@@ -234,18 +252,18 @@ export function mountCarto(el, api, cfg, back) {
   const clearMarks = () => items.forEach(i => { ['sel', 'good', 'bad', 'target'].forEach(c => mark(i, c, false)); });
 
   function ask() {
-    answered = false; selected = null; lastTap = 0; clearMarks();
+    answered = false; selected = null; lastTap = 0; clearMarks(); prefOn(null);
     if (mode === 'ou') svgSel.call(zm.transform, zoomIdentity);
     const it = queue[idx];
     el.querySelector('#qn').textContent = idx + 1;
     el.querySelector('#fb').innerHTML = ''; el.querySelector('#nx').innerHTML = '';
     const ch = el.querySelector('#choices');
     if (mode === 'ou') {
-      el.querySelector('#qb').textContent = `Où est : ${it.n} ?`;
+      el.querySelector('#qb').textContent = `Où est ${it.q || ': ' + it.n} ?`;
       ch.innerHTML = '<button class="btn primary" id="val" disabled>Valider</button>';
       el.querySelector('#val').onclick = () => selected && answer(selected === it, selected);
     } else {
-      el.querySelector('#qb').textContent = "Qu'est-ce que c'est ?";
+      el.querySelector('#qb').textContent = it.t === 'numeros' ? 'Quel est le numéro de ce département ?' : "Qu'est-ce que c'est ?";
       mark(it, 'target'); zoomTo(it);
       const pool = items.filter(x => x !== it && x.t === it.t);
       const opts = shuffle([it, ...shuffle(pool.slice()).slice(0, 3)]);
@@ -256,7 +274,7 @@ export function mountCarto(el, api, cfg, back) {
   function tap(it) {
     if (mode === 'explore') {
       clearMarks(); mark(it, 'target');
-      el.querySelector('#qb').textContent = it.n;
+      el.querySelector('#qb').textContent = it.label || it.n;
       el.querySelector('#fb').innerHTML = `<span class="muted">${esc(it.info || '')}</span>`;
       return;
     }
@@ -267,9 +285,15 @@ export function mountCarto(el, api, cfg, back) {
     selected = it; lastTap = now; mark(it, 'sel');
     const v = el.querySelector('#val'); if (v) { v.disabled = false; v.textContent = 'Valider'; }
   }
+  // chef-lieu du département de la question, mis en évidence après la réponse
+  function prefOn(num) {
+    gSel.selectAll('circle.cx-pref').each(function () { const on = !!num && this.dataset.num === num; this.classList.toggle('pref-on', on); this.dataset.r = on ? PT : PREF; });
+    size();
+  }
   function answer(good, picked, btn) {
     if (answered) return; answered = true;
     const it = queue[idx];
+    prefOn(it.num);
     S.geoMark(it.id, good); if (good) ok++;
     el.querySelector('#okn').textContent = ok;
     if (picked) mark(picked, 'sel', false);
@@ -279,7 +303,7 @@ export function mountCarto(el, api, cfg, back) {
       el.querySelectorAll('.choice').forEach(b => { if (b.dataset.id === it.id) b.classList.add('ok'); });
       if (!good && btn) btn.classList.add('ko');
     }
-    el.querySelector('#fb').innerHTML = (good ? `<span class="feedback-ok">Exact : ${esc(it.n)}.</span>` : `<span class="feedback-ko">${mode === 'ou' ? `Tu as choisi ${esc(picked?.n || '—')}. ` : ''}C'était ${esc(it.n)} (en vert).</span>`)
+    el.querySelector('#fb').innerHTML = (good ? `<span class="feedback-ok">Exact : ${esc(it.label || it.n)}.</span>` : `<span class="feedback-ko">${mode === 'ou' ? `Tu as choisi ${esc(picked?.label || picked?.n || '—')}. ` : ''}C'était ${esc(it.label || it.n)} (en vert).</span>`)
       + (it.info ? `<div class="tiny muted">${esc(it.info)}</div>` : '');
     const v = el.querySelector('#val'); if (v) v.remove();
     el.querySelector('#nx').innerHTML = `<button class="btn primary" id="nx-go" style="margin-top:6px">${idx + 1 < queue.length ? 'Question suivante' : 'Voir le résultat'}</button>`;
@@ -312,6 +336,8 @@ function css() {
     .map-wrap .cx-p{fill:var(--accent);stroke:var(--card);stroke-width:1.5;vector-effect:non-scaling-stroke}
     .map-wrap .cx-sommet{fill:#9a6a3a}
     .map-wrap .cx-hit{fill:transparent;cursor:pointer}
+    .map-wrap .cx-pref{fill:var(--text,#222);opacity:.75;pointer-events:none}
+    .map-wrap .cx-pref.pref-on{fill:#d35400;opacity:1}
     .map-wrap .cx-base{pointer-events:none}
     .map-wrap .sel{fill:var(--accent) !important;stroke:var(--accent) !important;stroke-width:3 !important}
     .map-wrap .cx-l.sel,.map-wrap .cx-l.good,.map-wrap .cx-l.bad,.map-wrap .cx-l.target{fill:none !important;stroke-width:4 !important}
