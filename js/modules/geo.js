@@ -15,6 +15,9 @@ const MODES = [['ou', 'Où est… ?'], ['nom', 'Quel est ce pays ?'], ['cap', 'C
 const FDIRS = [['mix', 'Les deux, en alternance'], ['f2n', 'Drapeau → pays'], ['n2f', 'Pays → drapeau']];
 const COUNTS = [[10, '10'], [25, '25'], [0, 'Tous']];
 const loadData = () => loadWorld();
+// position des capitales (longitude, latitude), par pays
+let capsP = null;
+const loadCaps = () => capsP ||= fetch('data/capitales.json').then(r => r.ok ? r.json() : {}).catch(() => ({}));
 
 // plus grand polygone d'un pays (évite que la Guyane étire le cadrage de la France)
 function mainPart(f) {
@@ -188,6 +191,16 @@ export function mount(el, api) {
         if (m < Infinity) this.dataset.half = m / 2;
       });
     }
+    // capitales : un petit point dans chaque pays (il ne gêne pas le toucher)
+    loadCaps().then(caps => {
+      if (!gSel?.node()?.isConnected) return;
+      const dots = data.feats.filter(f => caps[f.id]).map(f => ({ id: f.id, xy: proj(caps[f.id]) })).filter(d => d.xy);
+      gSel.selectAll('circle.capdot').data(dots).enter().append('circle')
+        .attr('class', 'capdot').attr('data-cap', d => d.id).attr('data-r', window.innerWidth < 600 ? 1.2 : 1.6)
+        .attr('cx', d => d.xy[0]).attr('cy', d => d.xy[1])
+        .style('fill', 'var(--text, #222)').style('opacity', .7).style('pointer-events', 'none');
+      sizeCircles();
+    });
     zoomer = zoom().scaleExtent([1, 1000]).translateExtent([[-300, -300], [W + 300, H + 300]])
       .on('zoom', ev => { gSel.attr('transform', ev.transform); sizeCircles(ev.transform.k); });
     svgSel.call(zoomer).on('dblclick.zoom', null);
@@ -302,6 +315,9 @@ export function mount(el, api) {
   function showFiche(f, good) {
     // activé juste après : le clic qui vient de répondre ne doit pas déjà passer à la suite
     setTimeout(() => { waiting = true; }, 60);
+    // la capitale du pays est mise en évidence
+    gSel.selectAll(`circle.capdot[data-cap="${CSS.escape(String(f.id))}"]`).classed('cap-on', true).attr('data-r', 3.5).style('opacity', 1).style('fill', '#d35400');
+    sizeCircles();
     const [[x0, y0], [x1, y1]] = path.bounds(mainPart(f));
     const w = Math.min(VW * 1.2, Math.max(VW / 16, (x1 - x0) * 2.6, (y1 - y0) * 2.6 * VW / VH));
     // le pays apparaît dans la moitié haute, la fiche occupe le bas
@@ -341,6 +357,7 @@ export function mount(el, api) {
     el.querySelector('#fiche')?.remove();
     const val = el.querySelector('.map-validate'); if (val) val.style.display = '';
     gSel.selectAll('circle.tmp').remove();
+    gSel.selectAll('circle.cap-on').classed('cap-on', false).attr('data-r', window.innerWidth < 600 ? 1.2 : 1.6).style('opacity', .7).style('fill', 'var(--text, #222)');
     idx++;
     if (idx >= queue.length) { end(); return; }
     animateTo([VW / 2, VH / 2, VW], 450);
